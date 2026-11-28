@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../prisma/prisma.service';
-import { centsToString, type DecimalLike } from '../common/money';
+import { centsToString, decimalOperand, type DecimalLike } from '../common/money';
 import { CreateGoalDto, GoalContributionDto, UpdateGoalDto } from './dto/goal.dto';
 
 interface AuthenticatedRequest extends Request {
@@ -107,9 +107,12 @@ export class FinancialGoalsController {
           occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
         },
       });
+      // `decimalOperand` converte para string de centavos: o Prisma recusa
+      // `bigint` em coluna `Decimal` ("Expected Decimal, provided BigInt"), e
+      // um aporte em meta respondia 500 em produção por causa disso.
       return tx.financialGoal.update({
         where: { id },
-        data: { currentCents: { increment: amount } },
+        data: { currentCents: { increment: decimalOperand(amount) } },
       });
     });
 
@@ -138,7 +141,11 @@ export class FinancialGoalsController {
       await tx.goalContribution.delete({ where: { id: contributionId } });
       return tx.financialGoal.update({
         where: { id },
-        data: { currentCents: { decrement: BigInt(centsToString(contribution.amountCents)) } },
+        data: {
+          currentCents: {
+            decrement: decimalOperand(BigInt(centsToString(contribution.amountCents))),
+          },
+        },
       });
     });
 

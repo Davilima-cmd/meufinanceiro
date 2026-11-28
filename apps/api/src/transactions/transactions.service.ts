@@ -40,16 +40,57 @@ export class TransactionsService {
    * `status` filtra por situação e `overdue` traz só os pendentes com
    * vencimento no passado — a lista de contas atrasadas.
    */
-  async list(userId: string, filters: { status?: string; overdue?: boolean } = {}) {
+  async list(
+    userId: string,
+    filters: {
+      status?: string;
+      overdue?: boolean;
+      /** Início do período (inclusive). */
+      from?: Date;
+      /** Fim do período (inclusive). */
+      to?: Date;
+      /** Quantos lançamentos trazer. Teto aplicado na borda do banco. */
+      limit?: number;
+    } = {}
+  ) {
     const now = new Date();
+    /**
+     * Tetos da listagem.
+     *
+     * Antes esta consulta não tinha `take`: com Open Finance ligado, uma conta
+     * com anos de extrato devolvia dezenas de milhares de linhas numa única
+     * resposta — a Vercel corta em ~4,5 MB e a função estoura o tempo. O
+     * sintoma aparecia só nas contas mais antigas, que é o pior tipo de bug.
+     *
+     * A janela padrão é de 2 anos e o limite é 5.000: suficiente para o que a
+     * tela mostra e pequeno o bastante para caber na resposta. Quem precisa de
+     * mais (exportação, conferência de um ano fechado) pede o período
+     * explicitamente com `?from=&to=`.
+     */
+    const DEFAULT_WINDOW_DAYS = 730;
+    const MAX_LIMIT = 5_000;
+    const limit = Math.min(Math.max(filters.limit ?? MAX_LIMIT, 1), MAX_LIMIT);
+    const from =
+      filters.from ??
+      (filters.to ? undefined : new Date(Date.now() - DEFAULT_WINDOW_DAYS * 24 * 60 * 60 * 1000));
+
     return this.prisma.transaction.findMany({
       where: {
         ...visibleTransactionsWhere(userId),
         deletedAt: null,
         ...(filters.status ? { status: filters.status } : {}),
         ...(filters.overdue ? { status: 'pending', dueDate: { lt: now } } : {}),
+        ...(from || filters.to
+          ? {
+              date: {
+                ...(from ? { gte: from } : {}),
+                ...(filters.to ? { lte: filters.to } : {}),
+              },
+            }
+          : {}),
       },
       orderBy: { date: 'desc' },
+      take: limit,
       include: {
         account: {
           select: {

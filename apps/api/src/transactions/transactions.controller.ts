@@ -26,6 +26,13 @@ interface AuthenticatedRequest extends Request {
   user: { userId: string };
 }
 
+/** Data ISO válida ou `undefined`; um valor inválido não pode virar `Invalid Date`. */
+function parseDate(value?: string): Date | undefined {
+  if (!value) return undefined;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
 /** Converte os `Decimal` do Prisma em string de centavos antes de responder. */
 function toJson<T extends { amountCents: unknown }>(row: T) {
   return { ...row, amountCents: centsToString(row.amountCents as never) };
@@ -36,16 +43,28 @@ function toJson<T extends { amountCents: unknown }>(row: T) {
 export class TransactionsController {
   constructor(private readonly transactions: TransactionsService) {}
 
-  /** `?status=pending` filtra por situação; `?overdue=true` traz só os atrasados. */
+  /**
+   * `?status=pending` filtra por situação; `?overdue=true` traz só os atrasados.
+   * `?from=&to=` recorta o período (ISO) e `?limit=` limita o volume.
+   *
+   * Sem parâmetros a resposta cobre os últimos dois anos, no máximo 5.000
+   * lançamentos — um teto explícito em vez de "tudo o que existir".
+   */
   @Get()
   async list(
     @Req() req: AuthenticatedRequest,
     @Query('status') status?: string,
-    @Query('overdue') overdue?: string
+    @Query('overdue') overdue?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('limit') limit?: string
   ) {
     const rows = await this.transactions.list(req.user.userId, {
       status: status && status !== 'all' ? status : undefined,
       overdue: overdue === 'true' || overdue === '1',
+      from: parseDate(from),
+      to: parseDate(to),
+      limit: limit ? Number(limit) : undefined,
     });
     return rows.map(toJson);
   }

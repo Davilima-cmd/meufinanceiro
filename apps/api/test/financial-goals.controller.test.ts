@@ -184,7 +184,9 @@ describe('FinancialGoalsController', () => {
     });
     expect(prismaMock.financialGoal.update).toHaveBeenCalledWith({
       where: { id: 'g-1' },
-      data: { currentCents: { increment: 25000n } },
+      // String de centavos, não `bigint`: é o formato que o Prisma aceita numa
+      // coluna Decimal. O teste antigo consolidava o bug.
+      data: { currentCents: { increment: '25000' } },
     });
     expect(result.currentCents).toBe('25000');
   });
@@ -240,7 +242,9 @@ describe('FinancialGoalsController', () => {
     expect(prismaMock.goalContribution.delete).toHaveBeenCalledWith({ where: { id: 'c-1' } });
     expect(prismaMock.financialGoal.update).toHaveBeenCalledWith({
       where: { id: 'g-1' },
-      data: { currentCents: { decrement: 25000n } },
+      // Decimal como string: `decrement` com BigInt faz o Prisma reclamar de
+      // tipo em runtime (o schema usa Decimal, não BigInt).
+      data: { currentCents: { decrement: '25000' } },
     });
   });
 
