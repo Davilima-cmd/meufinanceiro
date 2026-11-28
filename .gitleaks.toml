@@ -29,30 +29,39 @@ regexes = [
   '''(?i)localhost''',
 ]
 
+# Nota sobre as classes de caractere: `[^:]` inclui `\n`, então a regra de
+# string de conexão casava **através de linhas** — um comentário de
+# documentação com `postgresql://***` e um `import … from` algumas linhas
+# abaixo formavam uma "conexão" falsa, e o job reprovava num arquivo sem
+# segredo. Toda classe negada aqui exclui `\s` de propósito.
+
 [[rules]]
 id = "generic-api-key"
 description = "Generic API Key pattern"
-regex = '''(?i)(api[_-]?key|apikey)\s*[:=]\s*["'][a-zA-Z0-9_\-]{20,}["']'''
+regex = '''(?i)(api[_-]?key|apikey)[^\S\r\n]*[:=][^\S\r\n]*["'][a-zA-Z0-9_\-]{20,}["']'''
 tags = ["key", "api"]
 entropy = 3.5
 
 [[rules]]
 id = "generic-secret"
 description = "Generic Secret pattern"
-regex = '''(?i)(secret|password|pwd)\s*[:=]\s*["'][^"']{8,}["']'''
+regex = '''(?i)(secret|password|pwd)[^\S\r\n]*[:=][^\S\r\n]*["'][^"'\r\n]{8,}["']'''
 tags = ["secret", "password"]
 entropy = 3.0
 
 [[rules]]
 id = "jwt-token"
 description = "JWT Token pattern"
-regex = '''eyJ[a-zA-Z0-9_-]*\.eyJ[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-]*'''
+# Pelo menos 10 caracteres em cada parte: sem o piso, qualquer texto que
+# começasse com as três letras casava.
+regex = '''eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'''
 tags = ["jwt", "token"]
 
 [[rules]]
 id = "postgres-connection"
 description = "PostgreSQL Connection String"
-regex = '''postgresql://[^:]+:[^@]+@[^/]+/\w+'''
+# `[^\s:@]` (e não `[^:]`): não atravessa espaço nem quebra de linha.
+regex = '''postgresql://[^\s:@]+:[^\s@]+@[^\s/]+/\w+'''
 tags = ["database", "postgres"]
 
 [[rules]]
