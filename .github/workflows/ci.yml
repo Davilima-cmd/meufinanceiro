@@ -126,9 +126,30 @@ jobs:
       # `migrate diff` compara o banco recém-migrado com o schema declarado. Se
       # alguém mudar o `.prisma` sem criar a migration, isto falha — em vez de
       # o erro aparecer em produção como "relation does not exist".
+      #
+      # O caminho do schema é relativo ao pacote: `pnpm --filter … exec` roda
+      # com o cwd em `apps/api`, então `apps/api/prisma/...` apontava para
+      # `apps/api/apps/api/...` e o comando morria com "file not found" — o job
+      # reprovava por um caminho errado, não por drift.
+      #
+      # A saída vai para um arquivo para virar anotação quando houver diferença:
+      # o log do job não abre fora do CI (blob devolve EOF), e sem isso o
+      # vermelho não dizia **qual** objeto estava divergindo.
       - name: O schema do banco precisa bater com o schema.prisma
         run: |
+          set +e
           pnpm --filter @meufinanceiro/api exec prisma migrate diff \
             --from-url "$DATABASE_URL" \
-            --to-schema-datamodel apps/api/prisma/schema.prisma \
-            --exit-code
+            --to-schema-datamodel prisma/schema.prisma \
+            --exit-code > diff.txt 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "Diferença entre o banco migrado e o schema.prisma:"
+            cat diff.txt
+            # Cada linha vira uma anotação do check (legível pela API).
+            head -n 40 diff.txt | while IFS= read -r line; do
+              echo "::error title=Drift de schema::${line//$'\n'/ }"
+            done
+            exit 1
+          fi
+          echo "Schema em sincronia com as migrations."

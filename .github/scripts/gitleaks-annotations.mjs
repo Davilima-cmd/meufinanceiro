@@ -30,10 +30,19 @@ for (const finding of findings) {
   const description = finding.Description ?? 'possível segredo';
   const where = finding.Commit ? `commit ${String(finding.Commit).slice(0, 8)}` : 'working tree';
 
+  // `Match`/`Secret` vêm mascarados por `--redact`; `Line` é a linha inteira,
+  // também mascarada — é ela que mostra se o achado é código de verdade ou um
+  // comentário/documentação. Sem isso, a anotação dizia só o arquivo, e a linha
+  // apontada podia não conter segredo nenhum.
+  const snippet = String(finding.Line ?? finding.Match ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+
   // `::error file=…,line=…,title=…::mensagem` é o formato de anotação do Actions.
   console.log(
     `::error file=${file},line=${line},title=Segredo (${rule})::` +
-      `${rule} em ${file}:${line} — ${description} (${where})`
+      `${rule} em ${file}:${line} — ${description} (${where}) | ${snippet}`
   );
 }
 
