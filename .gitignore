@@ -30,6 +30,11 @@ ios/
 backups/
 *.sql
 *.sql.gz
+# ...exceto as migrations do Prisma, que SÃO código versionado. Sem esta
+# exceção, toda migration nova ficava invisível para o git e o banco de
+# produção divergia do que o repositório dizia criar (foi assim que quatro
+# tabelas passaram a existir só por `db push`).
+!apps/api/prisma/migrations/**/*.sql
 
 # Ambiente de producao local
 .env.production

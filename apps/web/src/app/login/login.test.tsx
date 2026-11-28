@@ -23,8 +23,12 @@ vi.mock('@/lib/api', () => ({
   withTimeout: (promise: Promise<unknown>) => promise,
 }));
 
+// `useSearchParams` é o que lê o `?reset=<token>` do link enviado por e-mail.
+// Sem ele no mock, a tela inteira quebrava nos testes.
+let searchParams = new URLSearchParams();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn() }),
+  useSearchParams: () => searchParams,
 }));
 
 vi.mock('@/lib/store', () => ({
@@ -33,6 +37,7 @@ vi.mock('@/lib/store', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  searchParams = new URLSearchParams();
   apiMock.forgotPassword.mockResolvedValue({ requested: true });
   apiMock.resetPassword.mockResolvedValue({ reset: true });
 });
@@ -79,6 +84,18 @@ describe('Login — recuperação de senha', () => {
       expect(apiMock.resetPassword).toHaveBeenCalledWith(codigo, 'senha-forte-1')
     );
     expect(await screen.findByText(/senha redefinida/i)).toBeTruthy();
+  });
+
+  it('abre já no modo de redefinição quando o link traz ?reset=<token>', async () => {
+    // O e-mail de redefinição aponta para /login?reset=<token>. Antes a tela
+    // ignorava o parâmetro e o usuário tinha de colar o token à mão.
+    const token = 'b'.repeat(64);
+    searchParams = new URLSearchParams(`reset=${token}`);
+
+    render(<LoginPage />);
+
+    const campo = await screen.findByLabelText(/código recebido/i);
+    expect((campo as HTMLInputElement).value).toBe(token);
   });
 
   it('mostra a mensagem da API quando o código é inválido', async () => {

@@ -4,6 +4,7 @@ import { CronController, CronSecretGuard } from '../src/cron/cron.controller';
 import type { RecurrencesService } from '../src/recurrences/recurrences.service';
 import type { SyncService } from '../src/sync/sync.service';
 import type { WebhookConsumerService } from '../src/open-finance/webhook-consumer.service';
+import type { PrismaService } from '../src/prisma/prisma.service';
 
 /**
  * Rotas de cron.
@@ -18,12 +19,18 @@ import type { WebhookConsumerService } from '../src/open-finance/webhook-consume
 const recurrencesMock = { run: vi.fn() };
 const syncMock = { runDailyReconciliation: vi.fn() };
 const webhooksMock = { processPending: vi.fn() };
+const prismaMock = {
+  session: { deleteMany: vi.fn() },
+  passwordReset: { deleteMany: vi.fn() },
+  webhookEvent: { deleteMany: vi.fn() },
+};
 
 function controller() {
   return new CronController(
     recurrencesMock as unknown as RecurrencesService,
     syncMock as unknown as SyncService,
-    webhooksMock as unknown as WebhookConsumerService
+    webhooksMock as unknown as WebhookConsumerService,
+    prismaMock as unknown as PrismaService
   );
 }
 
@@ -84,6 +91,9 @@ describe('CronController', () => {
       ignored: 0,
       usersSynced: 0,
     });
+    prismaMock.session.deleteMany.mockResolvedValue({ count: 0 });
+    prismaMock.passwordReset.deleteMany.mockResolvedValue({ count: 0 });
+    prismaMock.webhookEvent.deleteMany.mockResolvedValue({ count: 0 });
   });
 
   it('processa os webhooks pendentes antes da conciliação', async () => {
@@ -118,5 +128,32 @@ describe('CronController', () => {
 
     await expect(controller().daily()).rejects.toThrow('banco fora do ar');
     expect(syncMock.runDailyReconciliation).not.toHaveBeenCalled();
+  });
+
+  it('poda sessões, tokens e webhooks vencidos no fim da rotina diária', async () => {
+    // Sem esta poda, sessão expirada e token usado ficavam para sempre: a
+    // tabela só encolhia em cascade quando o usuário era excluído.
+    prismaMock.session.deleteMany.mockResolvedValue({ count: 7 });
+    prismaMock.passwordReset.deleteMany.mockResolvedValue({ count: 3 });
+    prismaMock.webhookEvent.deleteMany.mockResolvedValue({ count: 11 });
+
+    const result = await controller().daily();
+
+    expect(result.pruned).toEqual({
+      sessionsDeleted: 7,
+      passwordResetsDeleted: 3,
+      webhookEventsDeleted: 11,
+    });
+    // O corte é por data de expiração — nunca apaga sessão ainda válida.
+    const where = prismaMock.session.deleteMany.mock.calls[0][0].where as {
+      expiresAt: { lt: Date };
+    };
+    expect(where.expiresAt.lt.getTime()).toBeLessThan(Date.now());
+    // Eventos de webhook: só os já processados (pendente não pode ser perdido).
+    expect(prismaMock.webhookEvent.deleteMany.mock.calls[0][0].where.processed).toBe(true);
+    // E a poda roda depois do que importa para o usuário.
+    expect(prismaMock.session.deleteMany.mock.invocationCallOrder[0]).toBeGreaterThan(
+      syncMock.runDailyReconciliation.mock.invocationCallOrder[0]
+    );
   });
 });

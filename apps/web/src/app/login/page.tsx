@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useFinance } from '@/lib/store';
 import { withTimeout } from '@/lib/api';
 import { BrandLockup, BrandMark } from '@/components/brand';
@@ -10,15 +10,37 @@ import type { AuthResponse } from '@meufinanceiro/shared-types';
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 
+/**
+ * `useSearchParams()` obriga o Next a optar por renderização dinâmica. Envolver
+ * em `Suspense` mantém o resto da tela estático no build e deixa só este
+ * pedaço esperar os parâmetros da URL — sem isso o `next build` falha ao
+ * pré-renderizar `/login`.
+ */
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginScreen />
+    </Suspense>
+  );
+}
+
+function LoginScreen() {
   const { session, hydrated, startDemo } = useFinance();
   const router = useRouter();
-  const [tab, setTab] = useState<'demo' | 'conta'>('demo');
-  const [mode, setMode] = useState<Mode>('login');
+  // O link do e-mail chega como `/login?reset=<token>`. Lendo aqui, quem clicou
+  // no e-mail cai direto no formulário de nova senha — antes era preciso copiar
+  // um token do e-mail e colar num campo, e o e-mail nem existia.
+  const searchParams = useSearchParams();
+  const resetFromLink = searchParams.get('reset') ?? '';
+  // Quem chega por um link de redefinição já tem conta: abrir na aba
+  // "Demonstração" esconderia o formulário e o usuário acharia que o link
+  // estava quebrado.
+  const [tab, setTab] = useState<'demo' | 'conta'>(resetFromLink ? 'conta' : 'demo');
+  const [mode, setMode] = useState<Mode>(resetFromLink ? 'reset' : 'login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [token, setToken] = useState('');
+  const [token, setToken] = useState(resetFromLink);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -40,10 +62,19 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const { api } = await import('@/lib/api');
-      await withTimeout(api.forgotPassword(email), 8000);
+      const result = await withTimeout(api.forgotPassword(email), 8000);
       // A resposta é sempre a mesma, com ou sem conta cadastrada.
       setMode('reset');
-      setNotice('Se este e-mail existir, enviamos um link de redefinição válido por 30 minutos.');
+      // Em desenvolvimento a API devolve o token (não existe e-mail
+      // configurado); preencher o campo evita ficar sem saída para testar.
+      if (result.devToken) {
+        setToken(result.devToken);
+        setNotice('Ambiente de desenvolvimento: o link não é enviado, o código já foi preenchido.');
+      } else {
+        setNotice(
+          'Se este e-mail existir, enviamos um link de redefinição válido por 30 minutos. Confira sua caixa de entrada.'
+        );
+      }
     } catch (err) {
       setError(formatAuthError(err instanceof Error ? err.message : 'Falha ao enviar o pedido.'));
     } finally {

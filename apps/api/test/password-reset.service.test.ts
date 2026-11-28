@@ -83,6 +83,39 @@ describe('PasswordResetService — pedido', () => {
     // por causa de uma falha no meio.
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
   });
+
+  it('entrega o link pelo webhook de e-mail e não devolve o token', async () => {
+    // O bug que esta cobertura protege: a rota respondia "enviamos um link"
+    // sem existir transporte nenhum, e a conta ficava irrecuperável.
+    (prismaMock.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'user-1' });
+    process.env.MAIL_WEBHOOK_URL = 'https://mail.exemplo.test/send';
+    process.env.WEB_APP_URL = 'https://app.caju.test';
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await service().request('davi@ex.com');
+
+    expect(result).toEqual({ requested: true });
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body
+    ) as { to: string; resetUrl: string };
+    expect(body.to).toBe('davi@ex.com');
+    // O link aponta para a tela de login com o token, no domínio da web.
+    expect(body.resetUrl.startsWith('https://app.caju.test/login?reset=')).toBe(true);
+    vi.unstubAllGlobals();
+    delete process.env.MAIL_WEBHOOK_URL;
+    delete process.env.WEB_APP_URL;
+  });
+
+  it('em produção, sem transporte de e-mail, admite a falha em vez de mentir', async () => {
+    (prismaMock.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'user-1' });
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+
+    await expect(service().request('davi@ex.com')).rejects.toBeInstanceOf(BadRequestException);
+
+    process.env.NODE_ENV = previous;
+  });
 });
 
 describe('PasswordResetService — redefinição', () => {

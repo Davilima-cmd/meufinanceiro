@@ -40,16 +40,82 @@ jobs:
           # Histórico completo: o Gitleaks precisa ver commits antigos, não só o
           # diff do push.
           fetch-depth: 0
+      - name: Baixar o binário do Gitleaks
+        # Antes o job rodava `docker run zricethezav/gitleaks:v8.28.0` e falhava
+        # sempre — 65 dos últimos 100 runs, sem que a mensagem aparecesse de
+        # forma útil. O binário oficial é menor, não depende de Docker no
+        # runner e mostra o erro real quando houver um.
+        env:
+          GITLEAKS_VERSION: 8.28.0
+        run: |
+          set -euo pipefail
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL --retry 3 --retry-delay 2 "$url" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
+          gitleaks version
       - name: Run Gitleaks
-        # Imagem oficial do Gitleaks com `--redact`: o log público do CI não
-        # pode ser o lugar onde um segredo vaza.
+        # `--redact`: o log público do CI não pode ser o lugar onde um segredo
+        # vaza. `--no-banner` e `-v` dão uma saída curta e legível.
         env:
           GITLEAKS_CONFIG: .gitleaks.toml
         run: |
-          docker run --rm \
-            -v "${{ github.workspace }}:/repo" \
-            -w /repo \
-            zricethezav/gitleaks:v8.28.0 \
-            detect --source=/repo --config=/repo/.gitleaks.toml \
-            --report-path=/repo/gitleaks-report.json --report-format=json \
-            --redact --verbose
+          gitleaks detect \
+            --source=. \
+            --config=.gitleaks.toml \
+            --report-path=gitleaks-report.json \
+            --report-format=json \
+            --redact --no-banner --verbose
+      - name: Guardar o relatório
+        # O relatório já vem com os segredos mascarados (`--redact`). Ele sobe
+        # mesmo quando a varredura falha — é o que permite ver o que foi achado.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: gitleaks-report.json
+          if-no-files-found: ignore
+
+  database:
+    name: Schema do banco (migrations)
+    runs-on: ubuntu-latest
+    # Serviço PostgreSQL descartável: aplica as migrations do zero e confere que
+    # o resultado é idêntico ao `schema.prisma`. Foi exatamente esta checagem
+    # que faltava quando quatro tabelas existiam só por `db push`.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: meufinanceiro
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/meufinanceiro
+      DATABASE_URL_DIRECT: postgresql://postgres:postgres@localhost:5432/meufinanceiro
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Aplicar as migrations num banco vazio
+        run: pnpm --filter @meufinanceiro/api exec prisma migrate deploy
+      # `migrate diff` compara o banco recém-migrado com o schema declarado. Se
+      # alguém mudar o `.prisma` sem criar a migration, isto falha — em vez de
+      # o erro aparecer em produção como "relation does not exist".
+      - name: O schema do banco precisa bater com o schema.prisma
+        run: |
+          pnpm --filter @meufinanceiro/api exec prisma migrate diff \
+            --from-url "$DATABASE_URL" \
+            --to-schema-datamodel apps/api/prisma/schema.prisma \
+            --exit-code

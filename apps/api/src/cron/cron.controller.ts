@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { timingSafeEqual } from 'node:crypto';
 import { SkipCsrf } from '../common/skip-csrf.decorator';
+import { PrismaService } from '../prisma/prisma.service';
 import { RecurrencesService } from '../recurrences/recurrences.service';
 import { SyncService } from '../sync/sync.service';
 import { WebhookConsumerService } from '../open-finance/webhook-consumer.service';
@@ -74,8 +75,50 @@ export class CronController {
   constructor(
     private readonly recurrences: RecurrencesService,
     private readonly sync: SyncService,
-    private readonly webhooks: WebhookConsumerService
+    private readonly webhooks: WebhookConsumerService,
+    private readonly prisma: PrismaService
   ) {}
+
+  /**
+   * Apaga linhas efêmeras já vencidas.
+   *
+   * `sessions`, `password_resets` e `webhook_events` só saíam em cascade com o
+   * usuário: uma conta ativa acumulava anos de sessões revogadas, tokens
+   * expirados e eventos de webhook processados. Além do espaço, cada linha
+   * antiga é dado sensível guardado sem motivo — e a política de retenção em
+   * `docs/security.md` promete o contrário.
+   *
+   * Os limites são folgados de propósito (o histórico útil continua):
+   * - sessões: 30 dias depois de expirarem;
+   * - tokens de redefinição: 7 dias depois de expirarem ou serem usados;
+   * - eventos de webhook: 30 dias depois de processados.
+   *
+   * `Session` não tem `revokedAt`: logout já apaga a linha, então o que sobra
+   * na tabela é sessão vencida por tempo — e essa não serve para mais nada.
+   */
+  async pruneEphemeral() {
+    const now = Date.now();
+    const daysAgo = (days: number) => new Date(now - days * 24 * 60 * 60 * 1000);
+
+    const [sessions, resets, webhooks] = await Promise.all([
+      this.prisma.session.deleteMany({ where: { expiresAt: { lt: daysAgo(30) } } }),
+      this.prisma.passwordReset.deleteMany({
+        where: {
+          createdAt: { lt: daysAgo(7) },
+          OR: [{ expiresAt: { lt: new Date(now) } }, { usedAt: { not: null } }],
+        },
+      }),
+      this.prisma.webhookEvent.deleteMany({
+        where: { processed: true, createdAt: { lt: daysAgo(30) } },
+      }),
+    ]);
+
+    return {
+      sessionsDeleted: sessions.count,
+      passwordResetsDeleted: resets.count,
+      webhookEventsDeleted: webhooks.count,
+    };
+  }
 
   /**
    * Roda as tarefas periódicas: gera lançamentos de recorrência vencidos de
@@ -97,8 +140,12 @@ export class CronController {
      */
     const webhooks = await this.webhooks.processPending();
     await this.sync.runDailyReconciliation();
+    // Poda por último: se ela falhar, as tarefas que importam para o usuário
+    // já rodaram.
+    const pruned = await this.pruneEphemeral();
     return {
       ok: true,
+      pruned,
       recurrencesCreated: recurrences.created,
       webhooksInspected: webhooks.inspected,
       webhooksProcessed: webhooks.processed,

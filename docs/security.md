@@ -91,6 +91,22 @@ desenvolvimento, não segredos reais. Nunca substituí-los por valores reais no 
 - **Observabilidade de erro.** Filtro global `AllExceptionsFilter`: `4xx` em uma linha de `warn`,
   `5xx` com stack no log e envio ao Sentry (`SENTRY_DSN`). O `beforeSend` remove `cookie`,
   `authorization` e `x-csrf-token` do evento — relatório de erro não pode virar vazamento de sessão.
+- **Redefinição de senha com entrega real do link.** `POST /auth/forgot-password` gera um token de
+  32 bytes (guardado só como `sha256`, uso único, 30 min) e o entrega por `POST` JSON em
+  `MAIL_WEBHOOK_URL` (`MAIL_WEBHOOK_SECRET` vira `Authorization: Bearer`). O link é
+  `<WEB_APP_URL>/login?reset=<token>` e a tela de login já abre no formulário de nova senha.
+  Sem transporte configurado: em produção a rota responde `400` explicando a falha; em
+  desenvolvimento devolve `devToken` no corpo. **Nenhum token vai para o log.** Antes a rota
+  respondia "enviamos um link" sem existir transporte — uma conta esquecida era uma conta perdida.
+- **Portabilidade e exclusão ao alcance do usuário.** Configurações → "Baixar uma cópia" gera um
+  JSON com contas, lançamentos, categorias, orçamentos, metas com aportes, patrimônio,
+  compartilhamentos e recorrências; "Excluir minha conta" chama `DELETE /auth/account` exigindo a
+  senha atual e encerra as sessões (antes a rota existia sem nenhuma tela que a chamasse).
+- **Migrations versionadas.** O `.gitignore` ignorava `*.sql`, inclusive
+  `apps/api/prisma/migrations/**`, então toda migration nova ficava invisível ao Git — o banco de
+  produção recebeu quatro tabelas por fora do histórico. Há exceção explícita para as migrations e
+  o job `database` do CI roda `prisma migrate deploy` + `migrate diff --exit-code` contra um
+  Postgres limpo, falhando se o schema divergir.
 - **Documentação de API fechada por padrão.** `/api/docs` só existe fora de produção ou com
   `ENABLE_API_DOCS=true`.
 - **CI em branches de trabalho.** O workflow roda em `main` **e** em `arena/**`, então o push de
@@ -108,7 +124,11 @@ desenvolvimento, não segredos reais. Nunca substituí-los por valores reais no 
   estiver ativo.
 - Rotação periódica de `ENCRYPTION_KEY` com reencriptação dos campos sensíveis.
 - Teste de integração ponta a ponta com banco real em CI (os testes atuais exercitam serviços e
-  guards com Prisma dublado).
+  guards com Prisma dublado). O job `database` cobre apenas migrations × schema.
+- Segundo fator obrigatório antes da exclusão de conta (hoje só a senha é pedida).
+- Poda de `sessions`, `password_resets` e `webhook_events`: **implementada** em
+  `POST /cron/daily` (`CronController.pruneEphemeral`) — sessões 30 dias após expirarem, tokens 7
+  dias após expirarem ou serem usados, eventos de webhook 30 dias após processados.
 - Alerta de anomalia de acesso (muitos 401/403 por usuário) além do rate limit por IP.
 
 Nenhum controle listado como pendente deve ser considerado implementado apenas por estar
@@ -143,8 +163,9 @@ Dados pessoais e financeiros são retidos apenas enquanto a conta do usuário ex
 O titular pode pedir a exclusão da própria conta e de todos os dados relacionados a qualquer
 momento:
 
-1. Pelo aplicativo: autenticar e chamar `DELETE /api/auth/account` (ou a opção "Excluir minha conta"
-   nas configurações da web). A exclusão é imediata e irreversível.
+1. Pelo aplicativo: autenticar, ir em **Configurações → Seus dados → Excluir minha conta** e
+   confirmar com a senha atual (a tela chama `DELETE /api/auth/account`). A exclusão é imediata e
+   irreversível. No mesmo cartão, **Exportar** baixa o JSON completo da conta (portabilidade).
 2. Por outro canal (e-mail de contato publicado no app): a equipe responde em até 7 dias e executa a
    exclusão após confirmar a identidade do solicitante.
 
