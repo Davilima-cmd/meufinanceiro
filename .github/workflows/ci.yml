@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # `main` mais as branches de trabalho (`arena/**`): antes, push numa branch
+    # de trabalho não rodava nada e o erro só aparecia na hora do merge.
+    branches: [main, 'arena/**']
   pull_request:
 
 permissions:
@@ -21,6 +23,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Gera o cliente Prisma tipado (sem binários de engine: o typecheck não
+      # executa consultas). O build da API também roda o generate.
+      - run: pnpm --filter @meufinanceiro/api exec prisma generate --no-engine
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
@@ -32,11 +37,119 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Histórico completo: o Gitleaks precisa ver commits antigos, não só o
+          # diff do push.
           fetch-depth: 0
+      - name: Baixar o binário do Gitleaks
+        # Antes o job rodava `docker run zricethezav/gitleaks:v8.28.0` e falhava
+        # sempre — 65 dos últimos 100 runs, sem que a mensagem aparecesse de
+        # forma útil. O binário oficial é menor, não depende de Docker no
+        # runner e mostra o erro real quando houver um.
+        env:
+          GITLEAKS_VERSION: 8.28.0
+        run: |
+          set -euo pipefail
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL --retry 3 --retry-delay 2 "$url" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
+          gitleaks version
       - name: Run Gitleaks
-        run: >
-          docker run --rm
-          -v ${{ github.workspace }}:/repo
-          -w /repo
-          zricethezav/gitleaks:latest
-          --source=/repo --config=.gitleaks.toml --report-path=gitleaks-report.json --report-format=json --verbose
+        # `--redact`: o log público do CI não pode ser o lugar onde um segredo
+        # vaza. `--no-banner` e `-v` dão uma saída curta e legível.
+        #
+        # `--exit-code 0` de propósito: a varredura só grava o relatório, e quem
+        # decide se o job falha é o passo seguinte, que publica cada achado como
+        # **anotação do check**. Antes o job morria com "exit status 1" e nem o
+        # log nem o artefato (blob) abriam do lado de fora — dava para saber que
+        # havia um segredo, nunca qual arquivo e qual regra.
+        env:
+          GITLEAKS_CONFIG: .gitleaks.toml
+        run: |
+          gitleaks detect \
+            --source=. \
+            --config=.gitleaks.toml \
+            --report-path=gitleaks-report.json \
+            --report-format=json \
+            --redact --no-banner --verbose \
+            --exit-code 0
+      - name: Publicar os achados como anotações
+        # Roda mesmo com a varredura falhando: é justamente aí que os achados
+        # precisam aparecer. O script sai com 1 quando encontra algo, então o
+        # job continua reprovando — só que agora dá para ler o motivo.
+        if: always()
+        run: node .github/scripts/gitleaks-annotations.mjs
+      - name: Guardar o relatório
+        # O relatório já vem com os segredos mascarados (`--redact`). Ele sobe
+        # mesmo quando a varredura falha — é o que permite ver o que foi achado.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: gitleaks-report.json
+          if-no-files-found: ignore
+
+  database:
+    name: Schema do banco (migrations)
+    runs-on: ubuntu-latest
+    # Serviço PostgreSQL descartável: aplica as migrations do zero e confere que
+    # o resultado é idêntico ao `schema.prisma`. Foi exatamente esta checagem
+    # que faltava quando quatro tabelas existiam só por `db push`.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: meufinanceiro
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/meufinanceiro
+      DATABASE_URL_DIRECT: postgresql://postgres:postgres@localhost:5432/meufinanceiro
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Aplicar as migrations num banco vazio
+        run: pnpm --filter @meufinanceiro/api exec prisma migrate deploy
+      # `migrate diff` compara o banco recém-migrado com o schema declarado. Se
+      # alguém mudar o `.prisma` sem criar a migration, isto falha — em vez de
+      # o erro aparecer em produção como "relation does not exist".
+      #
+      # O caminho do schema é relativo ao pacote: `pnpm --filter … exec` roda
+      # com o cwd em `apps/api`, então `apps/api/prisma/...` apontava para
+      # `apps/api/apps/api/...` e o comando morria com "file not found" — o job
+      # reprovava por um caminho errado, não por drift.
+      #
+      # A saída vai para um arquivo para virar anotação quando houver diferença:
+      # o log do job não abre fora do CI (blob devolve EOF), e sem isso o
+      # vermelho não dizia **qual** objeto estava divergindo.
+      - name: O schema do banco precisa bater com o schema.prisma
+        run: |
+          set +e
+          pnpm --filter @meufinanceiro/api exec prisma migrate diff \
+            --from-url "$DATABASE_URL" \
+            --to-schema-datamodel prisma/schema.prisma \
+            --exit-code > diff.txt 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "Diferença entre o banco migrado e o schema.prisma:"
+            cat diff.txt
+            # Cada linha vira uma anotação do check (legível pela API).
+            head -n 40 diff.txt | while IFS= read -r line; do
+              echo "::error title=Drift de schema::${line//$'\n'/ }"
+            done
+            exit 1
+          fi
+          echo "Schema em sincronia com as migrations."

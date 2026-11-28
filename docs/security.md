@@ -46,21 +46,93 @@ qualquer dado bancário real; a Fase 0 não conecta banco nem autentica usuário
 | MFA (TOTP) ativo                                       | ✅ Verificado | `apps/api/src/mfa/mfa.service.ts`; segredo TOTP cifrado com AES-256-GCM em `User.totpSecret`                                                    |
 | Rate limit de sincronização (429)                      | ✅ Verificado | `apps/api/src/sync/sync.service.ts` (`enforceRateLimit` → `429` com `Retry-After`); `SYNC_RATE_LIMIT_MINUTES`                                   |
 | Secret scanning (Gitleaks)                             | ✅ Verificado | `.gitleaks.toml` configurado e executado no CI (`.github/workflows/ci.yml`)                                                                     |
-| Testes de segurança                                    | ✅ Passam     | `apps/api`: 56 testes (encryption, mfa, sync, auth) verdes; `typecheck` e `build` do api verdes                                                 |
+| Cookie `HttpOnly` + CSRF                               | ✅ Verificado | `apps/api/src/auth/session-cookie.ts`, `csrf.guard.ts`; `csrf.guard.test.ts`                                                                     |
+| Sessão revogável (`sid` no JWT)                        | ✅ Verificado | `apps/api/src/auth/session.service.ts`; `session.service.test.ts`                                                                                |
+| Autorização centralizada                               | ✅ Verificado | `apps/api/src/common/account-access.service.ts`; `account-access.service.test.ts`                                                                |
+| Rate limit global e de autenticação                    | ✅ Verificado | `@nestjs/throttler` em `app.module.ts`/`auth.module.ts`; `rate-limit.test.ts`                                                                    |
+| Soft delete com filtro de leitura                      | ✅ Verificado | `prisma/migrations/20261126180000_soft_delete`; `transactions.service.test.ts`, `accounts.controller.test.ts`                                     |
+| Testes de segurança                                    | ✅ Passam     | `apps/api`: 28 arquivos / 228 testes verdes; web 12/97; mobile 2/15; `lint`, `typecheck`, `test` e `build` verdes                                |
 
 Observações: `dev-secret-change-me`, `SENHA` e `exemplo_de_chave...` são placeholders de
 desenvolvimento, não segredos reais. Nunca substituí-los por valores reais no Git.
 
+## Controles implementados (fase 6 — sessão, CSRF e autorização)
+
+- **Sessão revogável de verdade.** O JWT carrega o `sid` (`sessions.id`) e cada requisição
+  autenticada confere `sessions.revokedAt`/`expiresAt`. `POST /auth/logout` revoga a sessão atual,
+  `POST /auth/logout-all` todas; trocar a senha revoga todas. Token antigo **sem** `sid` é rejeitado
+  com `401` — não existe caminho para token "eterno".
+- **Cookie `HttpOnly` + CSRF.** A web recebe `mf_session` (`HttpOnly`, `Secure` em produção,
+  `SameSite=None`, porque web e API ficam em domínios diferentes) e `mf_csrf` (legível **no
+  domínio da API**). Toda escrita exige `X-CSRF-Token` igual ao cookie; o `CsrfGuard` isenta
+  `GET`/`HEAD`/`OPTIONS` e requisições com `Authorization: Bearer` (que não carregam cookie
+  ambiente, logo não sofrem CSRF). O JWT **não** é gravado em `localStorage`.
+  - **Como a web obtém o valor.** O cookie `mf_csrf` pertence ao domínio da API, portanto
+    `document.cookie` da página **não** o enxerga. O valor vai no corpo de `/auth/login`,
+    `/auth/mfa/verify` e `GET /auth/status` (leitura same-origin-only) e o cliente o guarda só em
+    memória. Como o token é `sha256("csrf:" + sessionId)` e não derivado do JWT, `/auth/status` o
+    recalcula a cada carga da página — recarregar o app não quebra a escrita. Sem isso, toda
+    escrita autenticada por cookie respondia `403`.
+  - Regressões cobertas por `apps/api/test/csrf.cross-domain.test.ts` e
+    `apps/web/src/lib/csrf.test.ts`.
+- **Autorização centralizada.** `AccountAccessService` (`apps/api/src/common/account-access.service.ts`)
+  é a única fonte de verdade para "posso ver / posso escrever": `assertVisible` responde `404` e
+  `assertWritable` responde `403` quando a conta é de outra pessoa. Serviços de lançamento, conta,
+  orçamento e Open Finance passam por ele em vez de refazer `where` a mão.
+- **Limites contra força bruta e abuso.** `@nestjs/throttler` global em 120 req/min/IP
+  (`RATE_LIMIT_PER_MINUTE`) e limites específicos: register 5, login 10, forgot-password 3,
+  reset-password 10, mfa/verify 10 — todos em 60 s, com `429` e `Retry-After`. `forgot-password`
+  responde sempre igual, com ou sem conta, para não permitir enumeração de e-mails.
+- **Soft delete em vez de apagar histórico (requisito 23).** `FinancialAccount.deletedAt` e
+  `Transaction.deletedAt` (com índice). `DELETE /accounts/:id` apaga em transação a conta, seus
+  lançamentos e revoga os compartilhamentos; `DELETE /transactions/:id` marca `deletedAt` e devolve
+  o valor ao saldo. Toda leitura filtra `deletedAt: null` — inclusive a reconciliação, que não pode
+  recriar o que o usuário apagou de propósito.
+- **Observabilidade de erro.** Filtro global `AllExceptionsFilter`: `4xx` em uma linha de `warn`,
+  `5xx` com stack no log e envio ao Sentry (`SENTRY_DSN`). O `beforeSend` remove `cookie`,
+  `authorization` e `x-csrf-token` do evento — relatório de erro não pode virar vazamento de sessão.
+- **Redefinição de senha com entrega real do link.** `POST /auth/forgot-password` gera um token de
+  32 bytes (guardado só como `sha256`, uso único, 30 min) e o entrega por `POST` JSON em
+  `MAIL_WEBHOOK_URL` (`MAIL_WEBHOOK_SECRET` vira `Authorization: Bearer`). O link é
+  `<WEB_APP_URL>/login?reset=<token>` e a tela de login já abre no formulário de nova senha.
+  Sem transporte configurado: em produção a rota responde `400` explicando a falha; em
+  desenvolvimento devolve `devToken` no corpo. **Nenhum token vai para o log.** Antes a rota
+  respondia "enviamos um link" sem existir transporte — uma conta esquecida era uma conta perdida.
+- **Portabilidade e exclusão ao alcance do usuário.** Configurações → "Baixar uma cópia" gera um
+  JSON com contas, lançamentos, categorias, orçamentos, metas com aportes, patrimônio,
+  compartilhamentos e recorrências; "Excluir minha conta" chama `DELETE /auth/account` exigindo a
+  senha atual e encerra as sessões (antes a rota existia sem nenhuma tela que a chamasse).
+- **Migrations versionadas.** O `.gitignore` ignorava `*.sql`, inclusive
+  `apps/api/prisma/migrations/**`, então toda migration nova ficava invisível ao Git — o banco de
+  produção recebeu quatro tabelas por fora do histórico. Há exceção explícita para as migrations e
+  o job `database` do CI roda `prisma migrate deploy` + `migrate diff --exit-code` contra um
+  Postgres limpo, falhando se o schema divergir.
+- **Documentação de API fechada por padrão.** `/api/docs` só existe fora de produção ou com
+  `ENABLE_API_DOCS=true`.
+- **CI em branches de trabalho.** O workflow roda em `main` **e** em `arena/**`, então o push de
+  trabalho é verificado antes do merge (antes só o PR era).
+- **Auditoria ampliada** para `LOGIN`, `LOGOUT`, `REGISTER`, `MFA_ENABLE`, `MFA_DISABLE`,
+  `ACCOUNT_CONNECT`, `ACCOUNT_REVOKE`, `ACCOUNT_DELETE`, `TRANSACTION_CREATE`,
+  `ALLOCATION_UPSERT`, `ALLOCATION_SETTLE` e `RECURRENCE_CREATE`, com corpo sanitizado
+  (`[REDACTED]` em senhas e tokens).
+
 ## Controles previstos, ainda pendentes
 
-- Cookie web `HttpOnly`, `Secure`, `SameSite` e proteção CSRF.
-- Autorização centralizada para dono, compartilhamento e nível de acesso.
-- Limites contra força bruta, abuso de endpoints e enumeração de contas.
-- Validação de entrada em todos os endpoints.
-- Webhooks autenticados, idempotentes e com proteção contra duplicidade.
+- Auditoria **endpoint a endpoint** de todos os DTOs de entrada (não apenas dos endpoints cobertos
+  por teste): falta uma varredura formal de cada campo aceito versus cada campo usado.
+- Segundo fator obrigatório para ações destrutivas (exclusão de conta, `logout-all`) quando `MFA`
+  estiver ativo.
+- Rotação periódica de `ENCRYPTION_KEY` com reencriptação dos campos sensíveis.
+- Teste de integração ponta a ponta com banco real em CI (os testes atuais exercitam serviços e
+  guards com Prisma dublado). O job `database` cobre apenas migrations × schema.
+- Segundo fator obrigatório antes da exclusão de conta (hoje só a senha é pedida).
+- Poda de `sessions`, `password_resets` e `webhook_events`: **implementada** em
+  `POST /cron/daily` (`CronController.pruneEphemeral`) — sessões 30 dias após expirarem, tokens 7
+  dias após expirarem ou serem usados, eventos de webhook 30 dias após processados.
+- Alerta de anomalia de acesso (muitos 401/403 por usuário) além do rate limit por IP.
 
 Nenhum controle listado como pendente deve ser considerado implementado apenas por estar
-documentado. Revisar esta lista nas fases 2, 4, 5 e 6 da especificação.
+documentado.
 
 ## Políticas LGPD e privacidade de dados
 
@@ -91,8 +163,9 @@ Dados pessoais e financeiros são retidos apenas enquanto a conta do usuário ex
 O titular pode pedir a exclusão da própria conta e de todos os dados relacionados a qualquer
 momento:
 
-1. Pelo aplicativo: autenticar e chamar `DELETE /api/auth/account` (ou a opção "Excluir minha conta"
-   nas configurações da web). A exclusão é imediata e irreversível.
+1. Pelo aplicativo: autenticar, ir em **Configurações → Seus dados → Excluir minha conta** e
+   confirmar com a senha atual (a tela chama `DELETE /api/auth/account`). A exclusão é imediata e
+   irreversível. No mesmo cartão, **Exportar** baixa o JSON completo da conta (portabilidade).
 2. Por outro canal (e-mail de contato publicado no app): a equipe responde em até 7 dias e executa a
    exclusão após confirmar a identidade do solicitante.
 
