@@ -16,25 +16,21 @@
 --    confirmado. Guardado cifrado (AES-256-GCM) pela camada de aplicação.
 ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "totpPendingSecret" VARCHAR(255);
 
--- 2. users/timestamps que o `db push` adicionou sem migration registrada.
-ALTER TABLE "users" ALTER COLUMN "updatedAt" SET NOT NULL;
-ALTER TABLE "users" ALTER COLUMN "updatedAt" SET DEFAULT CURRENT_TIMESTAMP;
-
--- 3. Contas: exclusão lógica. Conta apagada sai das telas e dos totais, mas o
+-- 2. Contas: exclusão lógica. Conta apagada sai das telas e dos totais, mas o
 --    histórico fica no banco (registro financeiro não se apaga sem rastro).
 ALTER TABLE "financial_accounts" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3);
 CREATE INDEX IF NOT EXISTS "financial_accounts_deletedAt_idx"
   ON "financial_accounts"("deletedAt");
 
--- 4. Lançamentos: exclusão lógica, com estorno do saldo na aplicação.
+-- 3. Lançamentos: exclusão lógica, com estorno do saldo na aplicação.
 ALTER TABLE "transactions" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3);
 CREATE INDEX IF NOT EXISTS "transactions_deletedAt_idx" ON "transactions"("deletedAt");
 
--- 5. Conexões bancárias: id do item no provedor. A API do Pluggy lista contas
+-- 4. Conexões bancárias: id do item no provedor. A API do Pluggy lista contas
 --    e lançamentos por `itemId`, então sem esta coluna não há como sincronizar.
 ALTER TABLE "bank_connections" ADD COLUMN IF NOT EXISTS "providerItemId" VARCHAR(255);
 
--- 6. Recorrências — o modelo descreve "todo mês, nesse dia, esse valor"; a
+-- 5. Recorrências — o modelo descreve "todo mês, nesse dia, esse valor"; a
 --    rotina gera o lançamento pendente e avança `nextRunAt`.
 CREATE TABLE IF NOT EXISTS "recurrences" (
   "id"          VARCHAR(255) NOT NULL,
@@ -49,14 +45,16 @@ CREATE TABLE IF NOT EXISTS "recurrences" (
   "nextRunAt"   TIMESTAMP(3)   NOT NULL,
   "active"      BOOLEAN        NOT NULL DEFAULT true,
   "createdAt"   TIMESTAMP(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt"   TIMESTAMP(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- `@updatedAt` é preenchido pelo Prisma, não pelo banco: sem DEFAULT aqui,
+  -- igual ao que o `migrate diff` gera.
+  "updatedAt"   TIMESTAMP(3)   NOT NULL,
   CONSTRAINT "recurrences_pkey" PRIMARY KEY ("id")
 );
 
 CREATE INDEX IF NOT EXISTS "recurrences_userId_idx"    ON "recurrences"("userId");
 CREATE INDEX IF NOT EXISTS "recurrences_nextRunAt_idx" ON "recurrences"("nextRunAt");
 
--- 7. Rateio de um lançamento entre as duas pessoas do casal. A soma das partes
+-- 6. Rateio de um lançamento entre as duas pessoas do casal. A soma das partes
 --    é sempre o valor do lançamento (a diferença de arredondamento é
 --    distribuída em centavos, nunca "sumindo").
 CREATE TABLE IF NOT EXISTS "allocations" (
@@ -75,7 +73,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "allocations_transactionId_userId_key"
   ON "allocations"("transactionId", "userId");
 CREATE INDEX IF NOT EXISTS "allocations_userId_idx" ON "allocations"("userId");
 
--- 8. Histórico de aportes de uma meta. `currentCents` é a soma destas linhas:
+-- 7. Histórico de aportes de uma meta. `currentCents` é a soma destas linhas:
 --    cada aporte é um fato datado, não um número editado à mão.
 CREATE TABLE IF NOT EXISTS "goal_contributions" (
   "id"          VARCHAR(255)   NOT NULL,
@@ -90,7 +88,7 @@ CREATE TABLE IF NOT EXISTS "goal_contributions" (
 CREATE INDEX IF NOT EXISTS "goal_contributions_goalId_occurredAt_idx"
   ON "goal_contributions"("goalId", "occurredAt");
 
--- 9. Patrimônio declarado à mão: bem (carro, imóvel) ou dívida (financiamento).
+-- 8. Patrimônio declarado à mão: bem (carro, imóvel) ou dívida (financiamento).
 --    O passivo importa: sem ele, "quanto eu tenho" vira ficção.
 CREATE TABLE IF NOT EXISTS "net_worth_items" (
   "id"         VARCHAR(255)   NOT NULL,
@@ -100,13 +98,13 @@ CREATE TABLE IF NOT EXISTS "net_worth_items" (
   "valueCents" DECIMAL(20, 0) NOT NULL,
   "note"       VARCHAR(255),
   "createdAt"  TIMESTAMP(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt"  TIMESTAMP(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt"  TIMESTAMP(3)   NOT NULL,
   CONSTRAINT "net_worth_items_pkey" PRIMARY KEY ("id")
 );
 
 CREATE INDEX IF NOT EXISTS "net_worth_items_userId_idx" ON "net_worth_items"("userId");
 
--- 10. Chaves estrangeiras. `ADD CONSTRAINT` não aceita `IF NOT EXISTS`, então
+-- 9. Chaves estrangeiras. `ADD CONSTRAINT` não aceita `IF NOT EXISTS`, então
 --     cada uma é condicionada a não existir. O `ON DELETE` replica o schema:
 --     cascade para dados do próprio usuário, `SET NULL` para a categoria
 --     (apagar categoria não pode apagar lançamento).

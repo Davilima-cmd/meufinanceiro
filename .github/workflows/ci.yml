@@ -56,6 +56,12 @@ jobs:
       - name: Run Gitleaks
         # `--redact`: o log público do CI não pode ser o lugar onde um segredo
         # vaza. `--no-banner` e `-v` dão uma saída curta e legível.
+        #
+        # `--exit-code 0` de propósito: a varredura só grava o relatório, e quem
+        # decide se o job falha é o passo seguinte, que publica cada achado como
+        # **anotação do check**. Antes o job morria com "exit status 1" e nem o
+        # log nem o artefato (blob) abriam do lado de fora — dava para saber que
+        # havia um segredo, nunca qual arquivo e qual regra.
         env:
           GITLEAKS_CONFIG: .gitleaks.toml
         run: |
@@ -64,7 +70,14 @@ jobs:
             --config=.gitleaks.toml \
             --report-path=gitleaks-report.json \
             --report-format=json \
-            --redact --no-banner --verbose
+            --redact --no-banner --verbose \
+            --exit-code 0
+      - name: Publicar os achados como anotações
+        # Roda mesmo com a varredura falhando: é justamente aí que os achados
+        # precisam aparecer. O script sai com 1 quando encontra algo, então o
+        # job continua reprovando — só que agora dá para ler o motivo.
+        if: always()
+        run: node .github/scripts/gitleaks-annotations.mjs
       - name: Guardar o relatório
         # O relatório já vem com os segredos mascarados (`--redact`). Ele sobe
         # mesmo quando a varredura falha — é o que permite ver o que foi achado.
