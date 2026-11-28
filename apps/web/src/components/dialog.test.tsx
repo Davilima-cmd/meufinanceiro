@@ -80,6 +80,36 @@ describe('Select próprio', () => {
   });
 });
 
+describe('Diálogo — foco', () => {
+  it('mantém o Tab dentro do diálogo (aria-modal não é só um rótulo)', async () => {
+    const user = userEvent.setup();
+    render(
+      <DialogProvider>
+        <DialogHarness onResult={vi.fn()} />
+      </DialogProvider>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'pedir confirmação' }));
+    const dialog = await screen.findByRole('alertdialog');
+
+    // O foco começa no botão de confirmar; Tab e Shift+Tab precisam ciclar
+    // dentro do diálogo, nunca escapar para o botão de trás.
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+    );
+    expect(focusables.length).toBeGreaterThan(1);
+
+    for (let i = 0; i < focusables.length + 2; i += 1) {
+      await user.tab();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    for (let i = 0; i < focusables.length + 2; i += 1) {
+      await user.tab({ shift: true });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+  });
+});
+
 describe('Confirmação própria', () => {
   it('resolve com true ao confirmar e com false ao cancelar', async () => {
     const user = userEvent.setup();

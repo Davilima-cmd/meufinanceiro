@@ -149,6 +149,7 @@ function AppDialog({
       ? (promptOptions?.confirmLabel ?? 'Salvar')
       : (noticeOptions?.confirmLabel ?? 'Entendi');
 
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState(promptOptions?.defaultValue ?? '');
   const canSubmit = !isPrompt || value.trim().length > 0;
 
@@ -166,6 +167,46 @@ function AppDialog({
       if (event.key === 'Escape') {
         event.preventDefault();
         onCancel();
+        return;
+      }
+      /**
+       * Prende o foco dentro do diálogo.
+       *
+       * `aria-modal="true"` promete que o resto da página está inerte — sem
+       * este tratador, `Tab` saía do diálogo e levava o foco para os botões do
+       * fundo, que o usuário nem consegue ver. O ciclo é calculado a cada
+       * tecla, porque o conteúdo muda (erro exibido, botão desabilitado).
+       */
+      if (event.key !== 'Tab') return;
+      const container = dialogRef.current;
+      if (!container) return;
+
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((element) => element.offsetParent !== null);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+
+      // Foco fora do diálogo (clique no fundo, por exemplo): trazer para dentro.
+      if (!active || !container.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -180,6 +221,7 @@ function AppDialog({
         aria-modal="true"
         className="dialog dialog-compact"
         onClick={(event) => event.stopPropagation()}
+        ref={dialogRef}
         role={isPrompt ? 'dialog' : 'alertdialog'}
       >
         <header className="dialog-header">

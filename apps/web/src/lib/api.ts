@@ -299,8 +299,24 @@ class ApiClient {
     await this.request<void>(`/accounts/${id}`, { method: 'DELETE' });
   }
 
-  async getTransactions(): Promise<ApiTransaction[]> {
-    return this.request<ApiTransaction[]>('/transactions');
+  /**
+   * Lançamentos do período.
+   *
+   * A API devolve, por padrão, os últimos dois anos (teto de 5.000 linhas).
+   * Quem precisa de mais — exportação, conferência de um ano fechado — passa
+   * `from`/`to` explicitamente.
+   */
+  async getTransactions(params?: {
+    from?: string;
+    to?: string;
+    limit?: number;
+  }): Promise<ApiTransaction[]> {
+    const query = new URLSearchParams();
+    if (params?.from) query.set('from', params.from);
+    if (params?.to) query.set('to', params.to);
+    if (params?.limit) query.set('limit', String(params.limit));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return this.request<ApiTransaction[]>(`/transactions${suffix}`);
   }
 
   async createTransaction(dto: CreateTransactionDto): Promise<ApiTransaction> {
@@ -495,8 +511,15 @@ class ApiClient {
     });
   }
 
-  async forgotPassword(email: string): Promise<{ requested: true }> {
-    return this.request<{ requested: true }>('/auth/forgot-password', {
+  /**
+   * Pede o link de redefinição.
+   *
+   * `devToken` só vem quando a API roda fora de produção e não há transporte de
+   * e-mail configurado — é o que permite testar o fluxo inteiro localmente sem
+   * um provedor. Em produção o campo nunca aparece.
+   */
+  async forgotPassword(email: string): Promise<{ requested: true; devToken?: string }> {
+    return this.request<{ requested: true; devToken?: string }>('/auth/forgot-password', {
       method: 'POST',
       body: { email },
     });

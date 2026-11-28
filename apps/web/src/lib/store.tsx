@@ -46,6 +46,14 @@ type FinanceContextValue = {
   startDemo: () => void;
   startApiSession: (user: FinanceUser) => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * Apaga a conta de vez (LGPD art. 18, II). Exige a senha atual: sessão
+   * sozinha não é prova suficiente para destruir todo o histórico financeiro.
+   * Devolve `null` em caso de sucesso e a mensagem de erro caso contrário.
+   */
+  deleteAccountPermanently: (password: string) => Promise<string | null>;
+  /** JSON com tudo o que a API devolve sobre a conta (portabilidade, art. 18, V). */
+  exportMyData: () => Promise<string | null>;
   resetDemo: () => void;
   refresh: () => Promise<void>;
   /**
@@ -310,6 +318,90 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setSyncing(false);
     }
   }, []);
+
+  /**
+   * Exclusão definitiva da conta.
+   *
+   * Em modo demonstração não existe conta no servidor: apenas limpa o estado
+   * local (o mesmo caminho do "restaurar dados de exemplo"). No modo API chama
+   * `DELETE /auth/account`, que revoga sessões e compartilhamentos antes de
+   * apagar — o usuário sai da sessão logo depois, sem passar pelo `logout`
+   * (a sessão já não existe mais).
+   */
+  const deleteAccountPermanently = useCallback(
+    async (password: string): Promise<string | null> => {
+      if (sessionRef.current?.mode !== 'api') {
+        // Demonstração não tem conta no servidor: zera o conteúdo local, que é
+        // o equivalente de "apagar tudo" nesse modo.
+        const fresh = buildDemoSnapshot();
+        setSnapshot(fresh);
+        saveStored(DEMO_SNAPSHOT_KEY, fresh);
+        return null;
+      }
+      try {
+        await api.deleteAccount(password);
+      } catch (error) {
+        return errorMessage(error);
+      }
+      forceSignOut('Sua conta foi excluída. Obrigado por ter usado o CAJU Finance.');
+      return null;
+    },
+    [forceSignOut]
+  );
+
+  /**
+   * Exporta todos os dados da conta em um JSON.
+   *
+   * Cobre o que a API expõe hoje: contas, lançamentos, categorias, orçamentos,
+   * metas com aportes, patrimônio, compartilhamentos e recorrências. É o
+   * direito de portabilidade (LGPD art. 18, V) — antes só existia exportação
+   * de lançamentos em CSV.
+   */
+  const exportMyData = useCallback(async (): Promise<string | null> => {
+    if (sessionRef.current?.mode !== 'api') {
+      // Demonstração: exporta o snapshot local, que é o dado que existe.
+      return JSON.stringify({ mode: 'demo', ...snapshot }, null, 2);
+    }
+    try {
+      const [accounts, transactions, categories, budgets, goals, netWorth, sharing, recurrences] =
+        await Promise.all([
+          api.getAccounts(),
+          api.getTransactions(),
+          api.getCategories(),
+          api.getBudgets().catch(() => []),
+          api.getGoals().catch(() => []),
+          api.getNetWorth().catch(() => null),
+          api.getSharing().catch(() => null),
+          api.getRecurrences().catch(() => []),
+        ]);
+      const goalDetails = await Promise.all(
+        goals.map(async (goal) => ({
+          ...goal,
+          contributions: await api.getGoalContributions(goal.id).catch(() => []),
+        }))
+      );
+      const user = sessionRef.current?.user;
+      return JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          user,
+          accounts,
+          transactions,
+          categories,
+          budgets,
+          goals: goalDetails,
+          netWorth,
+          sharing,
+          recurrences,
+        },
+        null,
+        2
+      );
+    } catch (error) {
+      setSyncError(errorMessage(error));
+      return null;
+    }
+  }, [snapshot]);
 
   const resetDemo = useCallback(() => {
     const fresh = buildDemoSnapshot();
@@ -964,6 +1056,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       invitePartner,
       acceptPartnership,
       revokePartnership,
+      deleteAccountPermanently,
+      exportMyData,
     }),
     [
       session,
@@ -974,6 +1068,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       startDemo,
       startApiSession,
       signOut,
+      deleteAccountPermanently,
+      exportMyData,
       resetDemo,
       refresh,
       addTransaction,

@@ -122,7 +122,9 @@ export function exportRows(
 }
 
 export function fileNameFor(format: ExportFormat, scope: string): string {
-  return `lancamentos-${scope}.${format}`;
+  // O prefixo do arquivo segue o conteúdo: "lancamentos" para a listagem,
+  // "meus-dados" para o JSON completo da conta (portabilidade).
+  return `${scope === 'meus-dados' ? scope : `lancamentos-${scope}`}.${format}`;
 }
 
 export function mimeFor(format: ExportFormat): string {
