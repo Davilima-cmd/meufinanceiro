@@ -57,12 +57,9 @@ export type PluggyConnectInstance = {
   destroy: () => Promise<void>;
 };
 
-export type PluggyConnectConstructor = new (
-  options: PluggyConnectOptions,
-) => PluggyConnectInstance;
+export type PluggyConnectConstructor = new (options: PluggyConnectOptions) => PluggyConnectInstance;
 
-const PLUGGY_CONNECT_SCRIPT_URL =
-  'https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js';
+const PLUGGY_CONNECT_SCRIPT_URL = 'https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js';
 const PLUGGY_CONNECT_SCRIPT_ID = 'pluggy-connect-sdk';
 
 declare global {
@@ -80,9 +77,7 @@ let loadPromise: Promise<PluggyConnectConstructor> | null = null;
  */
 export function loadPluggyConnect(): Promise<PluggyConnectConstructor> {
   if (typeof window === 'undefined') {
-    return Promise.reject(
-      new Error('Pluggy Connect só pode ser carregado no navegador'),
-    );
+    return Promise.reject(new Error('Pluggy Connect só pode ser carregado no navegador'));
   }
   if (window.PluggyConnect) {
     return Promise.resolve(window.PluggyConnect);

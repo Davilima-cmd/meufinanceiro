@@ -82,7 +82,7 @@ beforeEach(() => {
 async function openPluggyButton() {
   render(<OpenFinancePage />);
   const button = await waitFor(() =>
-    screen.getByRole('button', { name: 'Conectar conta com a Pluggy' }),
+    screen.getByRole('button', { name: 'Conectar conta com a Pluggy' })
   );
   fireEvent.click(button);
   return button;
@@ -91,9 +91,7 @@ async function openPluggyButton() {
 test('exibe a seção para conectar conta real com a Pluggy', async () => {
   render(<OpenFinancePage />);
 
-  await waitFor(() =>
-    screen.getByRole('heading', { name: 'Conectar conta real' }),
-  );
+  await waitFor(() => screen.getByRole('heading', { name: 'Conectar conta real' }));
   screen.getByRole('button', { name: 'Conectar conta com a Pluggy' });
 });
 
@@ -117,15 +115,11 @@ test('mostra sucesso quando o widget conecta a conta', async () => {
 });
 
 test('mostra mensagem clara quando a Pluggy não está configurada na API (503)', async () => {
-  mockCreateConnectToken.mockRejectedValue(
-    new ApiError('Integração Pluggy não configurada', 503),
-  );
+  mockCreateConnectToken.mockRejectedValue(new ApiError('Integração Pluggy não configurada', 503));
 
   await openPluggyButton();
 
-  await waitFor(() =>
-    screen.getByText(/Integração Pluggy não configurada no servidor/),
-  );
+  await waitFor(() => screen.getByText(/Integração Pluggy não configurada no servidor/));
   expect(mockLoadPluggyConnect).not.toHaveBeenCalled();
 });
 
@@ -144,8 +138,6 @@ test('fechar o widget sem concluir não mostra erro', async () => {
   await waitFor(() => expect(capturedOptions).not.toBeNull());
   capturedOptions?.onClose?.();
 
-  await waitFor(() =>
-    expect(button.textContent).toBe('Conectar conta com a Pluggy'),
-  );
+  await waitFor(() => expect(button.textContent).toBe('Conectar conta com a Pluggy'));
   expect(screen.queryByRole('status')).toBeNull();
 });

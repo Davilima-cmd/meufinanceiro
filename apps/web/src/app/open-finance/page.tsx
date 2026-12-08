@@ -236,9 +236,8 @@ export default function OpenFinancePage() {
           <div>
             <h2>Conectar conta real</h2>
             <p className="page-description">
-              Conecte sua conta bancária de verdade com o Pluggy Connect. Suas
-              credenciais do banco ficam só com a instituição — o Meu Financeiro
-              recebe apenas o token de conexão.
+              Conecte sua conta bancária de verdade com o Pluggy Connect. Suas credenciais do banco
+              ficam só com a instituição — o Meu Financeiro recebe apenas o token de conexão.
             </p>
           </div>
         </div>
@@ -251,8 +250,8 @@ export default function OpenFinancePage() {
           {pluggyLoading ? 'Abrindo o Pluggy Connect…' : 'Conectar conta com a Pluggy'}
         </button>
         <p className="list-count">
-          O widget abre em uma janela segura da Pluggy para você escolher o banco
-          e autorizar o acesso.
+          O widget abre em uma janela segura da Pluggy para você escolher o banco e autorizar o
+          acesso.
         </p>
       </section>
 
