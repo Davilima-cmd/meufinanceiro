@@ -17,6 +17,8 @@ import type { IncomingMessage } from 'http';
 import { PrismaService } from '../prisma/prisma.service';
 import { SyncService } from '../sync/sync.service';
 import { AuditLog, AuditAction } from '../audit/audit-log.decorator';
+import { PluggyService } from './pluggy.service';
+import { CreateConnectTokenDto } from './dto/create-connect-token.dto';
 
 interface AuthenticatedRequest extends Request {
   user: { userId: string };
@@ -26,7 +28,8 @@ interface AuthenticatedRequest extends Request {
 export class OpenFinanceController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly syncService: SyncService
+    private readonly syncService: SyncService,
+    private readonly pluggyService: PluggyService,
   ) {}
 
   @Get('connections')
@@ -75,6 +78,27 @@ export class OpenFinanceController {
         accountId: account.id,
         status: 'active',
       },
+    });
+  }
+
+  /**
+   * Cria um Connect Token da Pluggy para o usuário autenticado.
+   *
+   * O token (válido por 30 min) é o único dado devolvido ao frontend: as
+   * credenciais da Pluggy (`PLUGGY_CLIENT_ID` / `PLUGGY_CLIENT_SECRET`)
+   * ficam só no servidor. Sem `clientUserId`, o token é vinculado ao
+   * usuário autenticado.
+   */
+  @Post('connect-token')
+  @UseGuards(AuthGuard('jwt'))
+  async createConnectToken(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CreateConnectTokenDto,
+  ) {
+    return this.pluggyService.createConnectToken({
+      userId: req.user.userId,
+      clientUserId: dto.clientUserId,
+      itemId: dto.itemId,
     });
   }
 
