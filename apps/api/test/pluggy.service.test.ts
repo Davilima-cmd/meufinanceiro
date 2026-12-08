@@ -1,8 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import {
-  BadGatewayException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { BadGatewayException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PluggyService } from '../src/open-finance/pluggy.service';
 
@@ -40,7 +37,7 @@ describe('PluggyService', () => {
     const service = new PluggyService(makeConfig({}));
 
     await expect(service.createConnectToken({ userId: 'user-1' })).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
+      ServiceUnavailableException
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -52,15 +49,15 @@ describe('PluggyService', () => {
 
     const service = new PluggyService(makeConfig(PLUGGY_CONFIG));
 
-    await expect(
-      service.createConnectToken({ userId: 'user-1' }),
-    ).resolves.toEqual({ accessToken: 'connect-token' });
+    await expect(service.createConnectToken({ userId: 'user-1' })).resolves.toEqual({
+      accessToken: 'connect-token',
+    });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       'https://api.pluggy.ai/auth',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({ method: 'POST' })
     );
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
       clientId: 'client-id',
@@ -84,7 +81,7 @@ describe('PluggyService', () => {
         ...PLUGGY_CONFIG,
         PLUGGY_API_URL: 'https://api.pluggy.ai/',
         PLUGGY_WEBHOOK_URL: 'https://api.exemplo.com/open-finance/webhooks/pluggy',
-      }),
+      })
     );
 
     await expect(
@@ -92,13 +89,13 @@ describe('PluggyService', () => {
         userId: 'user-1',
         clientUserId: 'cliente-42',
         itemId: 'item-1',
-      }),
+      })
     ).resolves.toEqual({ accessToken: 'connect-token' });
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       'https://api.pluggy.ai/auth',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({ method: 'POST' })
     );
     expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({
       options: {
@@ -115,7 +112,7 @@ describe('PluggyService', () => {
     const service = new PluggyService(makeConfig(PLUGGY_CONFIG));
 
     await expect(service.createConnectToken({ userId: 'user-1' })).rejects.toBeInstanceOf(
-      BadGatewayException,
+      BadGatewayException
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -128,7 +125,7 @@ describe('PluggyService', () => {
     const service = new PluggyService(makeConfig(PLUGGY_CONFIG));
 
     await expect(service.createConnectToken({ userId: 'user-1' })).rejects.toBeInstanceOf(
-      BadGatewayException,
+      BadGatewayException
     );
   });
 
@@ -140,7 +137,7 @@ describe('PluggyService', () => {
     const service = new PluggyService(makeConfig(PLUGGY_CONFIG));
 
     await expect(service.createConnectToken({ userId: 'user-1' })).rejects.toBeInstanceOf(
-      BadGatewayException,
+      BadGatewayException
     );
   });
 });
