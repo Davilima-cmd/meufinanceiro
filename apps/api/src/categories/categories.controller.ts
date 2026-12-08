@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
 
 interface AuthenticatedRequest extends Request {
   user: { userId: string };
@@ -23,7 +24,7 @@ export class CategoriesController {
   }
 
   @Post()
-  async create(@Req() req: AuthenticatedRequest, @Body() dto: { name: string; color?: string }) {
+  async create(@Req() req: AuthenticatedRequest, @Body() dto: CreateCategoryDto) {
     const category = await this.prisma.category.create({
       data: {
         name: dto.name,
@@ -39,7 +40,7 @@ export class CategoriesController {
   async update(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() dto: { name?: string; color?: string }
+    @Body() dto: UpdateCategoryDto
   ) {
     const category = await this.prisma.category.update({
       where: { id, userId: req.user.userId },

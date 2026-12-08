@@ -1,9 +1,28 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateBudgetDto, UpdateBudgetDto } from './dto/budget.dto';
 
 interface AuthenticatedRequest extends Request {
   user: { userId: string };
+}
+
+function assertValidPeriod(periodStart: Date, periodEnd: Date): void {
+  if (periodStart.getTime() >= periodEnd.getTime()) {
+    throw new BadRequestException('periodStart deve ser anterior a periodEnd');
+  }
 }
 
 @Controller('budgets')
@@ -78,23 +97,31 @@ export class BudgetsController {
   }
 
   @Post()
-  async create(
-    @Req() req: AuthenticatedRequest,
-    @Body()
-    dto: {
-      categoryId: string;
-      amountCents: string;
-      periodStart: string;
-      periodEnd: string;
+  async create(@Req() req: AuthenticatedRequest, @Body() dto: CreateBudgetDto) {
+    const periodStart = new Date(dto.periodStart);
+    const periodEnd = new Date(dto.periodEnd);
+    assertValidPeriod(periodStart, periodEnd);
+
+    // A categoria precisa ser do usuário ou do sistema: sem esta checagem,
+    // um usuário poderia criar orçamentos sobre categorias de outro.
+    const category = await this.prisma.category.findFirst({
+      where: {
+        id: dto.categoryId,
+        OR: [{ userId: req.user.userId }, { userId: null }],
+      },
+      select: { id: true },
+    });
+    if (!category) {
+      throw new NotFoundException('Categoria não encontrada');
     }
-  ) {
+
     const budget = await this.prisma.budget.create({
       data: {
         userId: req.user.userId,
         categoryId: dto.categoryId,
-        amountCents: dto.amountCents,
-        periodStart: new Date(dto.periodStart),
-        periodEnd: new Date(dto.periodEnd),
+        amountCents: String(dto.amountCents),
+        periodStart,
+        periodEnd,
       },
       include: {
         category: { select: { id: true, name: true, color: true } },
@@ -110,17 +137,28 @@ export class BudgetsController {
   async update(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body()
-    dto: {
-      amountCents?: string;
-      periodStart?: string;
-      periodEnd?: string;
-    }
+    @Body() dto: UpdateBudgetDto
   ) {
+    // Valida o período resultante: quando só um lado vem no PATCH, compara
+    // com o lado armazenado — por isso a leitura prévia do orçamento.
+    if (dto.periodStart !== undefined || dto.periodEnd !== undefined) {
+      const current = await this.prisma.budget.findFirst({
+        where: { id, userId: req.user.userId },
+        select: { periodStart: true, periodEnd: true },
+      });
+      if (!current) {
+        throw new NotFoundException('Orçamento não encontrado');
+      }
+      assertValidPeriod(
+        dto.periodStart !== undefined ? new Date(dto.periodStart) : current.periodStart,
+        dto.periodEnd !== undefined ? new Date(dto.periodEnd) : current.periodEnd,
+      );
+    }
+
     const budget = await this.prisma.budget.update({
       where: { id, userId: req.user.userId },
       data: {
-        ...(dto.amountCents !== undefined && { amountCents: dto.amountCents }),
+        ...(dto.amountCents !== undefined && { amountCents: String(dto.amountCents) }),
         ...(dto.periodStart !== undefined && {
           periodStart: new Date(dto.periodStart),
         }),

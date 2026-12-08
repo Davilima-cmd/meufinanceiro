@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreateFinancialGoalDto, UpdateFinancialGoalDto } from './dto/financial-goal.dto';
 
 interface AuthenticatedRequest extends Request {
   user: { userId: string };
@@ -27,22 +28,13 @@ export class FinancialGoalsController {
   }
 
   @Post()
-  async create(
-    @Req() req: AuthenticatedRequest,
-    @Body()
-    dto: {
-      name: string;
-      targetCents: string;
-      currentCents?: string;
-      dueDate?: string;
-    }
-  ) {
+  async create(@Req() req: AuthenticatedRequest, @Body() dto: CreateFinancialGoalDto) {
     const goal = await this.prisma.financialGoal.create({
       data: {
         userId: req.user.userId,
         name: dto.name,
-        targetCents: dto.targetCents,
-        currentCents: dto.currentCents ?? '0',
+        targetCents: String(dto.targetCents),
+        currentCents: String(dto.currentCents ?? 0),
         dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
       },
     });
@@ -57,23 +49,17 @@ export class FinancialGoalsController {
   async update(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body()
-    dto: {
-      name?: string;
-      targetCents?: string;
-      currentCents?: string;
-      dueDate?: string;
-    }
+    @Body() dto: UpdateFinancialGoalDto
   ) {
     const goal = await this.prisma.financialGoal.update({
       where: { id, userId: req.user.userId },
       data: {
         ...(dto.name !== undefined && { name: dto.name }),
-        ...(dto.targetCents !== undefined && { targetCents: dto.targetCents }),
+        ...(dto.targetCents !== undefined && { targetCents: String(dto.targetCents) }),
         ...(dto.currentCents !== undefined && {
-          currentCents: dto.currentCents,
+          currentCents: String(dto.currentCents),
         }),
-        ...(dto.dueDate !== undefined && { dueDate: new Date(dto.dueDate) }),
+        ...(dto.dueDate !== undefined && { dueDate: dto.dueDate ? new Date(dto.dueDate) : null }),
       },
     });
     return {
