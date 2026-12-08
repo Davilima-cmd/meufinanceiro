@@ -29,7 +29,7 @@ export class OpenFinanceController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly syncService: SyncService,
-    private readonly pluggyService: PluggyService,
+    private readonly pluggyService: PluggyService
   ) {}
 
   @Get('connections')
@@ -91,10 +91,7 @@ export class OpenFinanceController {
    */
   @Post('connect-token')
   @UseGuards(AuthGuard('jwt'))
-  async createConnectToken(
-    @Req() req: AuthenticatedRequest,
-    @Body() dto: CreateConnectTokenDto,
-  ) {
+  async createConnectToken(@Req() req: AuthenticatedRequest, @Body() dto: CreateConnectTokenDto) {
     return this.pluggyService.createConnectToken({
       userId: req.user.userId,
       clientUserId: dto.clientUserId,

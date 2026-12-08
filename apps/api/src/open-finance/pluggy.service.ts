@@ -44,13 +44,11 @@ export class PluggyService {
     itemId?: string;
   }): Promise<{ accessToken: string }> {
     const clientId = this.config.get<string>('PLUGGY_CLIENT_ID')?.trim();
-    const clientSecret = this.config
-      .get<string>('PLUGGY_CLIENT_SECRET')
-      ?.trim();
+    const clientSecret = this.config.get<string>('PLUGGY_CLIENT_SECRET')?.trim();
 
     if (!clientId || !clientSecret) {
       throw new ServiceUnavailableException(
-        'Integração Pluggy não configurada: defina PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET',
+        'Integração Pluggy não configurada: defina PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET'
       );
     }
 
@@ -73,31 +71,24 @@ export class PluggyService {
       '/connect_token',
       apiKey,
       body,
-      'Falha ao criar o Connect Token da Pluggy',
+      'Falha ao criar o Connect Token da Pluggy'
     );
     if (typeof data.accessToken !== 'string' || !data.accessToken) {
-      throw new BadGatewayException(
-        'Resposta inválida da Pluggy ao criar o Connect Token',
-      );
+      throw new BadGatewayException('Resposta inválida da Pluggy ao criar o Connect Token');
     }
     return { accessToken: data.accessToken };
   }
 
   /** Autentica na Pluggy e devolve a API Key (válida por 2h). */
-  private async createApiKey(
-    clientId: string,
-    clientSecret: string,
-  ): Promise<string> {
+  private async createApiKey(clientId: string, clientSecret: string): Promise<string> {
     const data = await this.postToPluggy(
       '/auth',
       null,
       { clientId, clientSecret },
-      'Falha ao autenticar na Pluggy',
+      'Falha ao autenticar na Pluggy'
     );
     if (typeof data.apiKey !== 'string' || !data.apiKey) {
-      throw new BadGatewayException(
-        'Resposta inválida da Pluggy na autenticação',
-      );
+      throw new BadGatewayException('Resposta inválida da Pluggy na autenticação');
     }
     return data.apiKey;
   }
@@ -111,7 +102,7 @@ export class PluggyService {
     path: string,
     apiKey: string | null,
     body: unknown,
-    errorMessage: string,
+    errorMessage: string
   ): Promise<Record<string, unknown>> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
