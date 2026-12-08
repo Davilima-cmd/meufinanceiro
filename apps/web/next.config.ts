@@ -1,13 +1,13 @@
-import type { NextConfig } from next;
+import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  output: standalone,
+  output: 'standalone',
   transpilePackages: [
-    @meufinanceiro/shared-types,
-    @meufinanceiro/validation,
-    @meufinanceiro/design-tokens,
-    @meufinanceiro/money,
+    '@meufinanceiro/shared-types',
+    '@meufinanceiro/validation',
+    '@meufinanceiro/design-tokens',
+    '@meufinanceiro/money',
   ],
   devIndicators: false,
 };

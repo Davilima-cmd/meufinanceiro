@@ -9,6 +9,7 @@ import { JwtStrategy } from './jwt.strategy';
 import { MfaSessionStrategy } from './mfa-session.strategy';
 import { PrismaModule } from '../prisma/prisma.module';
 import { resolveJwtSecret } from './jwt-secret';
+import { RateLimitGuard } from '../common/guards/rate-limit.guard';
 
 @Module({
   imports: [
@@ -27,7 +28,7 @@ import { resolveJwtSecret } from './jwt-secret';
       inject: [ConfigService],
     }),
   ],
-  providers: [AuthService, LocalStrategy, JwtStrategy, MfaSessionStrategy],
+  providers: [AuthService, LocalStrategy, JwtStrategy, MfaSessionStrategy, RateLimitGuard],
   controllers: [AuthController],
   exports: [AuthService],
 })
