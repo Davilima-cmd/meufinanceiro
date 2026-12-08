@@ -1,9 +1,10 @@
 'use client'; /* eslint-disable react-hooks/set-state-in-effect */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiErrorMessage, useAuth } from '@/contexts/auth-context';
 import { useRouter } from 'next/navigation';
-import { api, type ApiBankConnection } from '@/lib/api';
+import { api, ApiError, type ApiBankConnection } from '@/lib/api';
+import { loadPluggyConnect, type PluggyConnectInstance } from '@/lib/pluggy-connect';
 import { AppShell } from '@/components/app-shell';
 import { type ApiAccount, type BankConnectionStatus } from '@meufinanceiro/shared-types';
 
@@ -40,11 +41,13 @@ export default function OpenFinancePage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [pluggyLoading, setPluggyLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [provider, setProvider] = useState('sandbox');
   const [providerAccountId, setProviderAccountId] = useState('');
   const [accountId, setAccountId] = useState('');
+  const pluggyWidgetRef = useRef<PluggyConnectInstance | null>(null);
 
   const providers: Array<{ value: string; label: string }> = [
     { value: 'sandbox', label: 'Sandbox (desenvolvimento)' },
@@ -63,6 +66,17 @@ export default function OpenFinancePage() {
     const timer = setTimeout(() => setToast(null), 2500);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Fecha o widget da Pluggy se o usuário sair da página com ele aberto.
+  useEffect(() => {
+    return () => {
+      const widget = pluggyWidgetRef.current;
+      if (widget) {
+        widget.destroy().catch(() => undefined);
+        pluggyWidgetRef.current = null;
+      }
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
     try {
@@ -118,6 +132,61 @@ export default function OpenFinancePage() {
     }
   };
 
+  /**
+   * Conecta uma conta real com o Pluggy Connect.
+   *
+   * 1. Pede um Connect Token à API (`POST /api/open-finance/connect-token`):
+   *    as credenciais da Pluggy ficam só no servidor, o frontend recebe
+   *    apenas o token (válido por 30 min).
+   * 2. Carrega o widget oficial da Pluggy (script via CDN, sem dependência
+   *    nova) e o abre com o token.
+   * 3. Em `onSuccess`, a conta foi conectada (a Pluggy cria um Item); em
+   *    `onError`, mostra o erro; em `onClose`, o usuário só fechou o
+   *    widget sem concluir — não é erro.
+   */
+  const handleConnectWithPluggy = async () => {
+    setError(null);
+    setPluggyLoading(true);
+    try {
+      const { accessToken } = await api.createConnectToken();
+      const PluggyConnect = await loadPluggyConnect();
+      const widget = new PluggyConnect({
+        connectToken: accessToken,
+        // Conectores de sandbox (ex.: Pluggy Bank) só aparecem com
+        // includeSandbox: true. Manter false em produção.
+        includeSandbox: false,
+        onSuccess: () => {
+          setToast({ kind: 'success', message: 'Conta conectada com sucesso' });
+          void loadData();
+        },
+        onError: (err) => {
+          setToast({
+            kind: 'error',
+            message: err.message || 'Erro ao conectar a conta',
+          });
+        },
+        onClose: () => {
+          // Usuário fechou o widget sem concluir: volta à página, sem erro.
+          setPluggyLoading(false);
+        },
+      });
+      pluggyWidgetRef.current = widget;
+      await widget.init();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 503) {
+        setToast({
+          kind: 'error',
+          message:
+            'Integração Pluggy não configurada no servidor. Configure PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET no host da API.',
+        });
+      } else {
+        setToast({ kind: 'error', message: apiErrorMessage(err) });
+      }
+    } finally {
+      setPluggyLoading(false);
+    }
+  };
+
   const handleRevoke = async (id: string) => {
     if (!window.confirm('Revogar esta conexão?')) return;
     try {
@@ -161,6 +230,30 @@ export default function OpenFinancePage() {
           {syncing ? 'Sincronizando…' : 'Sincronizar agora'}
         </button>
       </div>
+
+      <section className="panel list-panel">
+        <div className="page-heading">
+          <div>
+            <h2>Conectar conta real</h2>
+            <p className="page-description">
+              Conecte sua conta bancária de verdade com o Pluggy Connect. Suas credenciais do banco
+              ficam só com a instituição — o Meu Financeiro recebe apenas o token de conexão.
+            </p>
+          </div>
+        </div>
+        <button
+          className="button button-primary"
+          disabled={pluggyLoading}
+          onClick={handleConnectWithPluggy}
+          type="button"
+        >
+          {pluggyLoading ? 'Abrindo o Pluggy Connect…' : 'Conectar conta com a Pluggy'}
+        </button>
+        <p className="list-count">
+          O widget abre em uma janela segura da Pluggy para você escolher o banco e autorizar o
+          acesso.
+        </p>
+      </section>
 
       <section className="panel list-panel">
         <div className="page-heading">

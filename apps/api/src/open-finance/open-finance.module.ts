@@ -4,6 +4,7 @@ import { SandboxController } from './sandbox.controller';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SandboxOpenFinanceProvider } from './sandbox.provider';
 import { OPEN_FINANCE_PROVIDER } from './open-finance.provider';
+import { PluggyService } from './pluggy.service';
 import { SyncModule } from '../sync/sync.module';
 
 /**
@@ -25,6 +26,7 @@ const CONTROLLERS = buildControllers();
   imports: [PrismaModule, SyncModule],
   controllers: CONTROLLERS,
   providers: [
+    PluggyService,
     SandboxOpenFinanceProvider,
     {
       provide: OPEN_FINANCE_PROVIDER,
