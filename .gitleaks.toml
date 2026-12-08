@@ -1,13 +1,13 @@
 [allowlist]
 description = "Allowlist for gitleaks"
 paths = [
-  "*.example",
-  "*.md",
-  "docs/**",
-  "**/*.test.ts",
-  "**/*.test.tsx",
-  "**/*.spec.ts",
-  "**/*.spec.tsx",
+  ".*\\.example$",
+  ".*\\.md$",
+  "^docs/.*",
+  ".*\\.test\\.ts$",
+  ".*\\.test\\.tsx$",
+  ".*\\.spec\\.ts$",
+  ".*\\.spec\\.tsx$",
 ]
 
 [[rules]]

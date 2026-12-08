@@ -14,6 +14,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { RegisterDto } from './dto/auth.dto';
 import { LoginDto } from './dto/auth.dto';
 import { AuditLog, AuditAction } from '../audit/audit-log.decorator';
+import { RateLimitGuard } from '../common/guards/rate-limit.guard';
 
 interface AuthenticatedRequest extends Request {
   user: { userId: string };
@@ -24,6 +25,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('register')
+  @UseGuards(RateLimitGuard)
   @AuditLog(AuditAction.REGISTER)
   async register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
@@ -31,7 +33,7 @@ export class AuthController {
 
   @HttpCode(HttpStatus.OK)
   @Post('login')
-  @UseGuards(AuthGuard('local'))
+  @UseGuards(RateLimitGuard, AuthGuard('local'))
   @AuditLog(AuditAction.LOGIN)
   async login(@Body() dto: LoginDto) {
     const user = await this.authService.validateUser(dto.email, dto.password);

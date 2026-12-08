@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { securityHeaders } from './common/middleware/security-headers';
 
 /**
  * Origens permitidas para o navegador (CORS).
@@ -32,6 +34,8 @@ async function bootstrap(): Promise<void> {
   // assinatura HMAC dos webhooks do provedor Open Finance.
   const app = await NestFactory.create(AppModule, { rawBody: true });
 
+  app.use(securityHeaders);
+  app.useGlobalFilters(new HttpExceptionFilter());
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
     new ValidationPipe({
@@ -47,6 +51,7 @@ async function bootstrap(): Promise<void> {
 
   // Necessário para o `req.ip` real atrás de proxy/load balancer (Azure, Vercel).
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.enableShutdownHooks();
 
   const port = Number(process.env.API_PORT ?? 3001);

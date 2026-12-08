@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -12,11 +13,12 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Prisma } from '@prisma/client';
-import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import { createHmac, timingSafeEqual } from 'crypto';
 import type { IncomingMessage } from 'http';
 import { PrismaService } from '../prisma/prisma.service';
 import { SyncService } from '../sync/sync.service';
 import { AuditLog, AuditAction } from '../audit/audit-log.decorator';
+import { ConnectConnectionDto } from './dto/connect-connection.dto';
 
 interface AuthenticatedRequest extends Request {
   user: { userId: string };
@@ -52,11 +54,7 @@ export class OpenFinanceController {
   @Post('connections')
   @UseGuards(AuthGuard('jwt'))
   @AuditLog(AuditAction.ACCOUNT_CONNECT)
-  async connect(
-    @Req() req: AuthenticatedRequest,
-    @Body()
-    dto: { provider: string; providerAccountId: string; accountId: string }
-  ) {
+  async connect(@Req() req: AuthenticatedRequest, @Body() dto: ConnectConnectionDto) {
     // A conta vinculada precisa pertencer ao usuário autenticado: sem esta
     // checagem, um usuário poderia apontar a conexão para a conta de outro.
     const account = await this.prisma.financialAccount.findFirst({
@@ -128,23 +126,35 @@ export class OpenFinanceController {
   ) {
     this.verifyWebhookSignature(req, payload);
 
-    const eventId =
-      typeof payload === 'object' &&
-      payload !== null &&
-      'event_id' in (payload as Record<string, unknown>)
-        ? String((payload as Record<string, unknown>)['event_id'])
-        : randomUUID();
-    // Idempotência: evento duplicado é ignorado silenciosamente.
-    await this.prisma.webhookEvent
-      .create({
+    // event_id é obrigatório: sem ele não há idempotência — antes o código
+    // gerava um UUID aleatório e eventos duplicados viravam registros novos.
+    const rawEventId =
+      typeof payload === 'object' && payload !== null
+        ? (payload as Record<string, unknown>)['event_id']
+        : undefined;
+    if (typeof rawEventId !== 'string' || rawEventId.trim() === '') {
+      throw new BadRequestException('event_id é obrigatório no webhook');
+    }
+    const eventId = rawEventId.trim();
+
+    try {
+      await this.prisma.webhookEvent.create({
         data: {
           provider,
           eventId,
           payload: payload as Prisma.JsonObject,
           processed: false,
         },
-      })
-      .catch(() => undefined);
+      });
+    } catch (error) {
+      // Duplicata (unique provider+eventId) -> idempotente, retorna 200.
+      // Qualquer outro erro de banco deve falhar — nunca engolir com
+      // .catch(() => undefined), ou falhas somem em silêncio.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return { received: true, duplicate: true };
+      }
+      throw error;
+    }
     return { received: true };
   }
 

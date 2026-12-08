@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotFoundException } from '@nestjs/common';
 import { TransactionsController } from '../src/transactions/transactions.controller';
+import { TransactionType } from '../src/transactions/dto/transaction.dto';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 const prismaMock = {
@@ -27,8 +28,8 @@ describe('TransactionsController', () => {
       makeController().create(req('user-1'), {
         accountId: 'conta-alheia',
         description: 'x',
-        amountCents: '-1000',
-        type: 'expense',
+        amountCents: -1000,
+        type: TransactionType.EXPENSE,
         date: '2026-01-01',
       })
     ).rejects.toBeInstanceOf(NotFoundException);

@@ -60,8 +60,8 @@ describe('FinancialGoalsController', () => {
     });
     await makeController().create(req(), {
       name: 'Viagem',
-      targetCents: '10000',
-      currentCents: '2500',
+      targetCents: 10000,
+      currentCents: 2500,
       dueDate: '2026-12-31',
     });
     expect(prismaMock.financialGoal.create).toHaveBeenCalledWith({
@@ -82,7 +82,7 @@ describe('FinancialGoalsController', () => {
       currentCents: { toString: () => '5000' } as any,
     });
     prismaMock.financialGoal.delete.mockResolvedValue({ id: 'g-1' });
-    await makeController().update(req(), 'g-1', { currentCents: '5000' });
+    await makeController().update(req(), 'g-1', { currentCents: 5000 });
     expect(prismaMock.financialGoal.update).toHaveBeenCalledWith({
       where: { id: 'g-1', userId: 'user-1' },
       data: { currentCents: '5000' },
