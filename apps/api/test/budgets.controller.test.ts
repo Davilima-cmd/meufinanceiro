@@ -122,7 +122,7 @@ describe('BudgetsController', () => {
         amountCents: 10000,
         periodStart: '2026-01-31',
         periodEnd: '2026-01-01',
-      }),
+      })
     ).rejects.toThrow('periodStart deve ser anterior a periodEnd');
     expect(prismaMock.budget.create).not.toHaveBeenCalled();
   });
@@ -135,7 +135,7 @@ describe('BudgetsController', () => {
         amountCents: 10000,
         periodStart: '2026-01-01',
         periodEnd: '2026-01-31',
-      }),
+      })
     ).rejects.toThrow('Categoria não encontrada');
     expect(prismaMock.budget.create).not.toHaveBeenCalled();
   });
@@ -164,7 +164,7 @@ describe('BudgetsController', () => {
       periodEnd: new Date('2026-01-31'),
     });
     await expect(
-      makeController().update(req(), 'b-1', { periodEnd: '2025-12-01' }),
+      makeController().update(req(), 'b-1', { periodEnd: '2025-12-01' })
     ).rejects.toThrow('periodStart deve ser anterior a periodEnd');
     expect(prismaMock.budget.update).not.toHaveBeenCalled();
   });
