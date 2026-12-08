@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  HttpStatus,
+  Injectable,
+} from '@nestjs/common';
 
 /**
  * Rate limit em memória para endpoints sensíveis (login/registro):
@@ -35,12 +41,12 @@ export class RateLimitGuard implements CanActivate {
     const now = Date.now();
 
     const recent = (this.attempts.get(key) ?? []).filter(
-      (timestamp) => now - timestamp < WINDOW_MS,
+      (timestamp) => now - timestamp < WINDOW_MS
     );
     if (recent.length >= MAX_ATTEMPTS) {
       throw new HttpException(
         'Muitas tentativas. Tente novamente em instantes.',
-        HttpStatus.TOO_MANY_REQUESTS,
+        HttpStatus.TOO_MANY_REQUESTS
       );
     }
 

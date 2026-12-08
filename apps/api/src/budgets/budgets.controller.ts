@@ -151,7 +151,7 @@ export class BudgetsController {
       }
       assertValidPeriod(
         dto.periodStart !== undefined ? new Date(dto.periodStart) : current.periodStart,
-        dto.periodEnd !== undefined ? new Date(dto.periodEnd) : current.periodEnd,
+        dto.periodEnd !== undefined ? new Date(dto.periodEnd) : current.periodEnd
       );
     }
 

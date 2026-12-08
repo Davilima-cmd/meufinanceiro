@@ -29,7 +29,6 @@ function allowedOrigins(): string[] {
   return ['http://localhost:3000', 'http://127.0.0.1:3000'];
 }
 
-
 async function bootstrap(): Promise<void> {
   // `rawBody` é o corpo HTTP original, necessário para validar a
   // assinatura HMAC dos webhooks do provedor Open Finance.

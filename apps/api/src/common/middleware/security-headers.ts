@@ -14,7 +14,7 @@ interface SecurityHeadersResponse {
 export function securityHeaders(
   _req: unknown,
   res: SecurityHeadersResponse,
-  next: () => void,
+  next: () => void
 ): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');

@@ -54,10 +54,7 @@ export class OpenFinanceController {
   @Post('connections')
   @UseGuards(AuthGuard('jwt'))
   @AuditLog(AuditAction.ACCOUNT_CONNECT)
-  async connect(
-    @Req() req: AuthenticatedRequest,
-    @Body() dto: ConnectConnectionDto
-  ) {
+  async connect(@Req() req: AuthenticatedRequest, @Body() dto: ConnectConnectionDto) {
     // A conta vinculada precisa pertencer ao usuário autenticado: sem esta
     // checagem, um usuário poderia apontar a conexão para a conta de outro.
     const account = await this.prisma.financialAccount.findFirst({
@@ -153,10 +150,7 @@ export class OpenFinanceController {
       // Duplicata (unique provider+eventId) -> idempotente, retorna 200.
       // Qualquer outro erro de banco deve falhar — nunca engolir com
       // .catch(() => undefined), ou falhas somem em silêncio.
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         return { received: true, duplicate: true };
       }
       throw error;

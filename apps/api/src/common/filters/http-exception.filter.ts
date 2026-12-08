@@ -56,7 +56,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     console.error(
       `[${request?.method ?? '?'} ${request?.url ?? '?'}] Erro interno não tratado:`,
-      exception,
+      exception
     );
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
