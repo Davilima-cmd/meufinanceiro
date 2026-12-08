@@ -48,6 +48,9 @@ export type {
 } from '@meufinanceiro/shared-types';
 export { LOCAL_STORAGE_KEYS } from '@meufinanceiro/shared-types';
 
+/** Resposta de `POST /open-finance/connect-token`: só o token, sem credenciais. */
+export type ConnectTokenResponse = { accessToken: string };
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:3001/api';
 
 /** Erro padronizado retornado pela API (corpo do NestJS: { message, error, statusCode }). */
@@ -318,6 +321,19 @@ class ApiClient {
   async revokeConnection(id: string): Promise<ApiBankConnection> {
     return this.request<ApiBankConnection>(`/open-finance/connections/${id}/revoke`, {
       method: 'PATCH',
+    });
+  }
+
+  /**
+   * Cria um Connect Token da Pluggy para o usuário autenticado.
+   * O token (válido por 30 min) é o único dado devolvido: as credenciais da
+   * Pluggy ficam só no servidor. Sem credenciais configuradas, a API
+   * responde 503 com mensagem clara.
+   */
+  async createConnectToken(): Promise<ConnectTokenResponse> {
+    return this.request<ConnectTokenResponse>('/open-finance/connect-token', {
+      method: 'POST',
+      body: {},
     });
   }
 
