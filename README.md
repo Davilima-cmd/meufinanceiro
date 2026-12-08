@@ -64,10 +64,10 @@ Configure pelo menos estas variáveis (valores de exemplo impedem o deploy):
 
 | Variável               | Exemplo                                                  | Observação                                    |
 | ---------------------- | -------------------------------------------------------- | --------------------------------------------- |
-| `DATABASE_URL`         | `postgres://postgres:senha@localhost:5432/meufinanceiro` | URL de conexão do Prisma (aplicação)          |
-| `DATABASE_URL_DIRECT`  | `postgres://postgres:senha@localhost:5432/meufinanceiro` | URL direta (usada pelas migrations)           |
+| `DATABASE_URL`         | `postgres://postgres:senha@localhost:5432/meufinanceiro` | URL do banco (aplicação/pooler)               |
+| `DATABASE_URL_DIRECT`  | `postgres://postgres:senha@localhost:5432/meufinanceiro` | URL direta do banco (migrations)              |
 | `JWT_SECRET`           | `openssl rand -base64 32`                                | Segredo para assinar tokens JWT               |
-| `ENCRYPTION_KEY`       | `openssl rand -hex 32`                                   | Chave AES-256-GCM para campos sensíveis       |
+| `ENCRYPTION_KEY`       | `openssl rand -base64 32`                                | Chave AES-256-GCM para campos sensíveis       |
 | `TOTP_ISSUER`          | `Meu Financeiro`                                         | Emissor exibido nos apps autenticadores (MFA) |
 | `NODE_ENV`             | `development`                                            | `development` ou `production`                 |
 | `API_PORT`             | `3001`                                                   | Porta da API no container/host                |
@@ -78,7 +78,7 @@ Gere os segredos com:
 
 ```sh
 openssl rand -base64 32   # JWT_SECRET
-openssl rand -hex 32      # ENCRYPTION_KEY
+openssl rand -base64 32   # ENCRYPTION_KEY
 ```
 
 ### Script de deploy
@@ -132,19 +132,6 @@ Se precisar regenerar o cliente Prisma:
 ```sh
 docker compose exec api pnpm prisma generate
 ```
-
-### Sem Docker (execução local)
-
-O PostgreSQL 18 está instalado localmente na máquina. Crie o banco `meufinanceiro`, copie
-`.env.example` para `.env`, então:
-
-```sh
-pnpm install
-npx prisma migrate dev
-pnpm dev
-```
-
-A web fica em http://localhost:3000 e a API em http://localhost:3001.
 
 ### Sem Docker (execução local)
 
@@ -234,7 +221,7 @@ Resumo dos principais itens:
   `metadata` (corpo sanitizado; senhas e tokens são mascarados) e `createdAt`.
 - **Criptografia de campos sensíveis:** AES-256-GCM com chave fora do banco, definida pela variável
   `ENCRYPTION_KEY` (exemplo em `.env.example`; valor real nunca vai para o Git).
-- **MFA (TOTP):** emissor configurado por `TOTP_ISSUER`.
+- **MFA (TOTP):** emissor fixo `MeuFinanceiro` no código (`TOTP_ISSUER` em `.env.example` não é lido).
 - **Rate limit de sincronização:** `POST /open-finance/sync` limitado por frequência
   (`SYNC_RATE_LIMIT_MINUTES`, padrão 5 minutos; `429` com `Retry-After`).
 - **Secret scanning:** Gitleaks (`.gitleaks.toml`) no CI.
@@ -244,6 +231,8 @@ Resumo dos principais itens:
 
 ## Escopo atual
 
-A Fase 0 estabelece o monorepo, builds, lint, typecheck, testes de exemplo, CI e documentação.
-Cadastro, movimentações, compartilhamento, banco de dados e integração Open Finance ainda não estão
-disponíveis.
+O monorepo está com autenticação (JWT + MFA/TOTP), contas, transações, categorias, orçamentos,
+metas financeiras, integração Open Finance em sandbox (conexões, consentimentos, sincronização e
+webhooks) e controles de segurança (auditoria, criptografia de campos, rate limit) implementados.
+O compartilhamento entre parceiros existe no modelo de dados (`Partnership`/`AccountShare`), mas
+ainda não está ativo nas consultas — é o próximo passo (Fase 2).
