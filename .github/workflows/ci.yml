@@ -31,17 +31,19 @@ jobs:
   secrets:
     name: Secret scanning (Gitleaks)
     runs-on: ubuntu-latest
+    # gitleaks-action comments on the PR when it finds a leak, so it
+    # needs pull-requests: write on top of the workflow default.
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Run Gitleaks
-        # Pinned: zricethezav/gitleaks:latest failed with exit code 126
-        # (gitleaks error, not a leak found) on PR #20; pin to a known
-        # stable release instead of :latest.
-        run: >
-          docker run --rm
-          -v ${{ github.workspace }}:/repo
-          -w /repo
-          zricethezav/gitleaks:v8.25.1
-          --source=/repo --config=.gitleaks.toml --report-path=gitleaks-report.json --report-format=json --verbose
+      # The previous `docker run zricethezav/gitleaks:v8.25.1` failed
+      # with exit code 126 (execution error, not a leak found), so use
+      # the official action instead. It picks up .gitleaks.toml
+      # automatically. No GITLEAKS_LICENSE needed for a personal account.
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
