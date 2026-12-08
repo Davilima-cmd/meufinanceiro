@@ -21,6 +21,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        run: pnpm --filter @meufinanceiro/api exec prisma generate
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
@@ -34,9 +36,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: Run Gitleaks
+        # Pinned: zricethezav/gitleaks:latest failed with exit code 126
+        # (gitleaks error, not a leak found) on PR #20; pin to a known
+        # stable release instead of :latest.
         run: >
           docker run --rm
           -v ${{ github.workspace }}:/repo
           -w /repo
-          zricethezav/gitleaks:latest
+          zricethezav/gitleaks:v8.25.1
           --source=/repo --config=.gitleaks.toml --report-path=gitleaks-report.json --report-format=json --verbose
